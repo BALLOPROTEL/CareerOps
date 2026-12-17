@@ -95,3 +95,30 @@ def record_simulated_delivery(repository,application_id,reservation_id,documenta
     if not isinstance(result,dict) or result.get("status")!="SIMULATED_NOT_SENT" or result.get("applications_sent")!=0:
         raise ValueError("Unexpected ledger acknowledgement; rollback required")
     return result
+
+def read_simulation_page(repository,*,after_id=0,page_size=100):
+    """Read one bounded durable page, including when stopped (audit read only)."""
+    if type(after_id) is not int or after_id<0 or type(page_size) is not int or not 1<=page_size<=100:
+        raise ValueError("Invalid page")
+    raw=repository._scalar("SELECT careerops.simulation_ledger_page(%s::uuid,%s::bigint,%s::integer)",(repository.tenant_id,after_id,page_size))
+    if not isinstance(raw,list) or len(raw)>page_size:
+        raise ValueError("Invalid ledger page")
+    records=[]
+    last=after_id
+    expected={"application_id","reservation_id","employer","title","status","recorded_at","cv_sha256","message_sha256"}
+    for row in raw:
+        if not isinstance(row,dict) or set(row)!=expected or row["status"]!="SIMULATED_NOT_SENT":
+            raise ValueError("Invalid simulated ledger row")
+        record=SimulationRecord(repository.tenant_id,row["application_id"],row["reservation_id"],row["employer"],row["title"],row["cv_sha256"],row["message_sha256"],datetime.fromisoformat(row["recorded_at"]))
+        if record.application_id<=last:
+            raise ValueError("Ledger page order invalid")
+        last=record.application_id
+        records.append(record)
+    return tuple(records)
+
+def export_simulation_page(repository,*,after_id=0,page_size=100):
+    records=read_simulation_page(repository,after_id=after_id,page_size=page_size)
+    ledger=SimulationLedger()
+    for record in records:
+        ledger.append(record)
+    return ledger.export_csv(),records[-1].application_id if records else after_id

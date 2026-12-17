@@ -44,5 +44,23 @@ END $$;
 REVOKE ALL ON careerops.simulation_ledger FROM PUBLIC,careerops_runtime;
 REVOKE ALL ON FUNCTION careerops.record_simulated_delivery(uuid,bigint,uuid,integer) FROM PUBLIC,careerops_runtime;
 GRANT EXECUTE ON FUNCTION careerops.record_simulated_delivery(uuid,bigint,uuid,integer) TO careerops_runtime;
+-- Restricted read model: no PDF, message or candidate contact exported.
+CREATE FUNCTION careerops.simulation_ledger_page(t uuid,after_id bigint,page_size integer) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,careerops AS $$
+DECLARE result jsonb;
+BEGIN
+ IF after_id IS NULL OR after_id<0 OR page_size IS NULL OR page_size NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION 'invalid page'; END IF;
+ SELECT coalesce(jsonb_agg(to_jsonb(row_data) ORDER BY row_data.application_id),'[]'::jsonb) INTO result FROM (
+  SELECT l.application_id,l.reservation_id,o.employer,o.title,l.status,l.recorded_at,l.cv_sha256,l.message_sha256
+  FROM careerops.simulation_ledger l
+  JOIN careerops.applications a ON a.tenant_id=l.tenant_id AND a.id=l.application_id
+  JOIN careerops.offers o ON o.tenant_id=a.tenant_id AND o.id=a.offer_id
+  WHERE l.tenant_id=t AND l.application_id>after_id
+  ORDER BY l.application_id LIMIT page_size
+ ) row_data;
+ RETURN result;
+END $$;
+REVOKE ALL ON FUNCTION careerops.simulation_ledger_page(uuid,bigint,integer) FROM PUBLIC,careerops_runtime;
+GRANT EXECUTE ON FUNCTION careerops.simulation_ledger_page(uuid,bigint,integer) TO careerops_runtime;
 INSERT INTO careerops.schema_migrations(version) VALUES(4);
 COMMIT;

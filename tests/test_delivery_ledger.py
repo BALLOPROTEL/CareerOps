@@ -32,3 +32,18 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaises(ValueError): replace(RECORD,title="Injected\nline")
         with self.assertRaises(ValueError): replace(RECORD,cv_sha256="unknown")
         with self.assertRaises(ValueError): replace(RECORD,observed_at=datetime(2026,12,17))
+
+    def test_durable_page_export(self):
+        from unittest.mock import Mock
+        from careerops.delivery_ledger import export_simulation_page
+        repo=Mock()
+        repo.tenant_id=RECORD.tenant_id
+        row={"application_id":1,"reservation_id":RECORD.reservation_id,"employer":"Fictional Co","title":"Junior DevOps","status":"SIMULATED_NOT_SENT","recorded_at":RECORD.observed_at.isoformat(),"cv_sha256":RECORD.cv_sha256,"message_sha256":RECORD.message_sha256}
+        repo._scalar.return_value=[row]
+        csv_text,cursor=export_simulation_page(repo)
+        self.assertEqual(cursor,1)
+        self.assertIn("SIMULATED_NOT_SENT",csv_text)
+        repo._scalar.return_value=[dict(row,status="SENT")]
+        with self.assertRaises(ValueError): export_simulation_page(repo)
+        repo._scalar.return_value=[row]
+        with self.assertRaises(ValueError): export_simulation_page(repo,after_id=1)
