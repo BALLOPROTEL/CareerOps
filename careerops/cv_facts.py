@@ -62,8 +62,30 @@ def select_facts(facts,keywords,*,limit=14):
         if len(selected)>=limit: break
         item=next((f for f in ranked if f.section==section),None)
         if item: selected.append(item)
+    # For a full CV, reserve space for career breadth before keyword ranking.
+    # A shared, explicit employer prefix is used only when present in the source.
+    def employer(f):
+        return f.text.partition(" — ")[0] if " — " in f.text else f.id
+    def add(f):
+        if len(selected)<limit and f not in selected:
+            selected.append(f)
+    if limit>=7:
+        language=next((f for f in approved if f.section=="language"),None)
+        if language is not None: add(language)
+    if limit>=12:
+        seen={employer(f) for f in selected if f.section=="experience"}
+        for f in ranked:
+            if f.section=="experience" and employer(f) not in seen and len(seen)<3:
+                add(f)
+                seen.add(employer(f))
+        for f in [f for f in approved if f.section=="education"][:4]:
+            add(f)
+        # Keep at least one relevant technical project and skills entry.
+        for section in ("project","skill"):
+            item=next((f for f in ranked if f.section==section),None)
+            if item is not None: add(item)
     for f in ranked:
         if len(selected)>=limit: break
-        if f not in selected: selected.append(f)
+        add(f)
     matched=set().union(*(tags(f) for f in selected))
     return CVSelection(tuple(selected),tuple(sorted(wanted-matched)))
