@@ -1,7 +1,7 @@
 # J01 — infrastructure pilote (VPS provisionné, stack non déployée)
 
 ## Architecture et décisions
-Ubuntu 24.04 LTS x86-64, 2 vCPU/4 Gio RAM minimum, 40 Gio NVMe. PostgreSQL 17.12-alpine3.25 dérivé en qualification et n8n 3.6.6 (versions exactes ; vérifier disponibilité du registre, digest et avis de sécurité avant mise en production). n8n utilise un rôle PostgreSQL sans privilèges administratifs. Réseau DB interne, aucun port DB publié, interface n8n liée à 127.0.0.1, accès via tunnel SSH. Pas de socket Docker ni d'accès root pour n8n. Limites RAM, concurrence 1, logs rotatifs. Exécutions non sauvegardées par défaut, télémétrie et paquets communautaires désactivés. Pas de workflows, aucun OAuth ni envoi réel. L'accès sortant du conteneur n8n reste possible ; filtrage egress/SSRF et contrôle des adaptateurs à réaliser avant les workflows réels. Pas de garantie de sécurité absolue.
+Ubuntu 24.04 LTS x86-64, 2 vCPU/4 Gio RAM minimum, 40 Gio NVMe. PostgreSQL 17.12-alpine3.25 dérivé en qualification et n8n 3.7.1 préversion en qualification uniquement (versions exactes ; vérifier disponibilité du registre, digest et avis de sécurité avant mise en production). n8n utilise un rôle PostgreSQL sans privilèges administratifs. Réseau DB interne, aucun port DB publié, interface n8n liée à 127.0.0.1, accès via tunnel SSH. Pas de socket Docker ni d'accès root pour n8n. Limites RAM, concurrence 1, logs rotatifs. Exécutions non sauvegardées par défaut, télémétrie et paquets communautaires désactivés. Pas de workflows, aucun OAuth ni envoi réel. L'accès sortant du conteneur n8n reste possible ; filtrage egress/SSRF et contrôle des adaptateurs à réaliser avant les workflows réels. Pas de garantie de sécurité absolue.
 
 ## Avant installation
 1. VPS pilote Contabo Cloud VPS 4 commandé en UE, 4 vCPU/8 Gio, stockage 100 Go annoncé, Ubuntu 24.04 ; configuration et Docker confirmés par retours terminal. Aucun déploiement applicatif.
@@ -10,13 +10,15 @@ Ubuntu 24.04 LTS x86-64, 2 vCPU/4 Gio RAM minimum, 40 Gio NVMe. PostgreSQL 17.12
 4. Cloner le dépôt privé, checkout du SHA approuvé, vérifier Docker/Compose. Vérifier les avis de sécurité et digests des images au moment du déploiement. La CI valide la version déclarée, pas la sécurité future.
 
 ## Démarrage (sur le serveur, depuis la racine du dépôt)
-**BLOQUÉ :** consulter [le suivi sécurité](j01-security-remediation.md). Ne pas exécuter ces commandes tant que les images exactes ne sont pas scannées/testées et figées. La recette de build ci-dessous est réservée à l'environnement de qualification ; le déploiement utilisera les images approuvées.
+**BLOQUÉ :** consulter [le suivi sécurité](j01-security-remediation.md). Ne pas exécuter ces commandes tant que les images exactes ne sont pas scannées/testées et figées, et qu'une version stable corrigée ou un pilote préversion en simulation n'a pas été explicitement validé. La recette de build ci-dessous est réservée à l'environnement de qualification ; le déploiement utilisera les images approuvées.
 ```bash
 python3 scripts/init-env.py
 sudo docker compose config --quiet
 sudo docker compose build --pull postgres
 sudo docker compose pull n8n
-sudo docker compose up -d --wait --wait-timeout 360
+sudo bash scripts/scan-images.sh postgres
+sudo bash scripts/scan-images.sh n8n
+sudo docker compose up -d --no-build --wait --wait-timeout 360
 curl -fsS http://127.0.0.1:5678/healthz/readiness
 sudo docker compose ps
 ```

@@ -1,7 +1,7 @@
 name: careerops
 services:
   postgres:
-    image: careerops-postgres:17.12-alpine3.25-r1
+    image: careerops-postgres:17.12-alpine3.25-r2
     build:
       context: ./infra/postgres
       dockerfile: Dockerfile
@@ -31,7 +31,8 @@ services:
         max-size: "10m"
         max-file: "3"
   n8n:
-    image: docker.n8n.io/n8nio/n8n:3.6.6
+    # Upstream prerelease: for isolated qualification only until owner approval / stable release.
+    image: docker.n8n.io/n8nio/n8n:3.7.1@sha256:79fc8a8535736dcfec4435737a6ff263282f2ebae19cd9cf53505fff2dd439f6
     restart: unless-stopped
     depends_on:
       postgres:

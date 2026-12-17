@@ -20,8 +20,10 @@ trap 'printf "FAIL phase: %s (line %s)\n" "$phase" "$LINENO" >&2' ERR
 docker compose config --quiet
 phase="build PostgreSQL candidate"
 docker compose build --pull postgres
+phase="pull exact n8n candidate"
+docker compose pull n8n
 phase="initial startup"
-docker compose up -d --wait --wait-timeout 360
+docker compose up -d --no-build --wait --wait-timeout 360
 curl --fail --silent --show-error http://127.0.0.1:5678/healthz/readiness >/dev/null
 phase="host port isolation"
 # Inspect actual Docker port mappings. EXPOSE without publication can be null.
@@ -57,3 +59,5 @@ N8N_LOCAL_PORT=5679 "${dc[@]}" up -d --wait --wait-timeout 360
 curl --fail --silent --show-error http://127.0.0.1:5679/healthz/readiness >/dev/null
 curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 2 http://127.0.0.1:5678/healthz/readiness >/dev/null
 echo "PASS: readiness, least privilege, local binding, encrypted backup, isolated restore and restart."
+phase="security scan of the same images used for integration"
+for service in postgres n8n; do bash scripts/scan-images.sh "$service"; done
