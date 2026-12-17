@@ -28,12 +28,26 @@ restart=1
 docker compose stop n8n >/dev/null
 cp -- .env "$work/config.env"
 docker compose exec -T postgres pg_dump -U postgres -d n8n -Fc > "$work/n8n.dump"
+# Detect the business database, and fail closed once migration is expected.
+business=$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d postgres -c "SELECT count(*) FROM pg_database WHERE datname='careerops'")
+members=(config.env n8n.dump n8n-data.tar)
+case "$business" in
+  1)
+    version=$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'SELECT max(version) FROM careerops.schema_migrations')
+    [[ "$version" = 1 ]] || { echo "Unsupported business schema" >&2; exit 1; }
+    docker compose exec -T postgres pg_dump -U postgres -d careerops -Fc > "$work/careerops.dump"
+    test -s "$work/careerops.dump"
+    members+=(careerops.dump)
+    ;;
+  0) [[ "${CAREEROPS_REQUIRE_BUSINESS:-0}" != 1 && ! -e /etc/careerops/require-business-backup ]] || { echo "Required business database missing" >&2; exit 1; };;
+  *) exit 1;;
+esac
 docker compose run --rm --no-deps -T --entrypoint tar n8n -C /home/node/.n8n -cf - . > "$work/n8n-data.tar"
 # age authenticates ciphertext; retain private decryption identity offline.
 # Use a private staging file so a partial backup is never reported as complete.
-tar -C "$work" -cf - config.env n8n.dump n8n-data.tar | age -r "$recipient" -o "$work/backup.age"
+tar -C "$work" -cf - "${members[@]}" | age -r "$recipient" -o "$work/backup.age"
 # Stage on the destination filesystem, then link atomically without overwriting.
 staging=$(mktemp -- "$(dirname -- "$output")/.careerops-backup.XXXXXXXX")
 cat "$work/backup.age" > "$staging"
 ln -T -- "$staging" "$output"
-echo "Encrypted backup created; copy it to independent storage and verify restoration."
+echo "Encrypted backup created; members: ${members[*]}. Copy it to independent storage and verify restoration."
