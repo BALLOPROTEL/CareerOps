@@ -1,0 +1,19 @@
+import unittest
+from careerops.portal_simulation import run_fixture
+
+class PortalTests(unittest.TestCase):
+    def test_preview(self):
+        r=run_fixture(simulation=True,emergency_stop=False)
+        self.assertEqual(r.status,"PREVIEW_ONLY")
+        self.assertEqual(r.filled_fields,("name","email","cv"))
+        self.assertEqual(r.applications_sent,0)
+    def test_blockers(self):
+        for scenario in ("captcha","mfa","unknown","network"):
+            with self.subTest(scenario=scenario):
+                r=run_fixture(scenario=scenario,simulation=True,emergency_stop=False)
+                self.assertEqual(r.status,"ACTION_REQUIRED")
+                self.assertEqual(r.filled_fields,())
+                self.assertEqual(r.applications_sent,0)
+    def test_stop_default(self):
+        self.assertEqual(run_fixture().status,"ACTION_REQUIRED")
+        self.assertEqual(run_fixture(simulation=True).status,"ACTION_REQUIRED")

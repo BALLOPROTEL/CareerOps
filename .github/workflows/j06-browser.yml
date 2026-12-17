@@ -1,0 +1,22 @@
+name: J06 Browser
+on:
+  pull_request:
+    paths: ['careerops/portal_simulation.py','browser_tests/**','.github/workflows/j06-browser.yml']
+  push:
+    branches: [main]
+    paths: ['careerops/portal_simulation.py','browser_tests/**','.github/workflows/j06-browser.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv .venv-browser
+          .venv-browser/bin/pip install playwright==1.66.0
+          .venv-browser/bin/python -m playwright install --with-deps chromium
+      - run: .venv-browser/bin/python -m unittest discover -s browser_tests -v
