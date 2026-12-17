@@ -55,3 +55,15 @@ class Repository:
 
     def simulation_status(self):
         return self._scalar("SELECT careerops.simulation_status(%s::uuid)", (self.tenant_id,))
+
+    def observe(self, offer, profile_version, qualification):
+        """Persist a trusted parsed observation and its qualification atomically.
+        Does not authorize collection, reserve quota or send an application.
+        """
+        e,j,r=map(_normalise,(offer.employer,offer.title,offer.reference))
+        key=offer_key(self.tenant_id,e,j,r)
+        return self._scalar(
+            "SELECT careerops.observe_offer(%s::uuid,%s,%s,%s,%s,%s,%s,%s::integer,%s,%s,%s,%s,%s::integer,%s,%s::jsonb,%s::jsonb)",
+            (self.tenant_id,key,e,j,r,offer.source,offer.external_id,profile_version,
+             offer.url,offer.description,offer.location,offer.contract,qualification.score,
+             qualification.decision,json.dumps(qualification.reasons),json.dumps(qualification.matched_skills)))
