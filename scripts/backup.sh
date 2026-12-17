@@ -42,7 +42,7 @@ case "$business" in
   0) [[ "${CAREEROPS_REQUIRE_BUSINESS:-0}" != 1 && ! -e /etc/careerops/require-business-backup ]] || { echo "Required business database missing" >&2; exit 1; };;
   *) exit 1;;
 esac
-docker compose run --rm --no-deps -T --entrypoint tar n8n -C /home/node/.n8n -cf - . > "$work/n8n-data.tar"
+docker compose run --rm --no-deps --pull never -T --entrypoint tar n8n -C /home/node/.n8n -cf - . > "$work/n8n-data.tar"
 # age authenticates ciphertext; retain private decryption identity offline.
 # Use a private staging file so a partial backup is never reported as complete.
 tar -C "$work" -cf - "${members[@]}" | age -r "$recipient" -o "$work/backup.age"

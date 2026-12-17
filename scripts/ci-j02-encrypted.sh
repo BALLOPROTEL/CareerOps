@@ -22,7 +22,8 @@ docker compose pull n8n
 docker compose up -d --no-build --pull never --wait --wait-timeout 360 n8n
 docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d n8n -c 'CREATE TABLE ci_dual_probe(value text); INSERT INTO ci_dual_probe VALUES (chr(120));'
 docker compose exec -T n8n sh -ec 'printf synthetic > /home/node/.n8n/ci-dual-probe'
-age-keygen -o "$work/identity" >/dev/null 2>&1
+command -v age-keygen
+age-keygen -o "$work/identity" >/dev/null
 recipient=$(age-keygen -y "$work/identity")
 CAREEROPS_REQUIRE_BUSINESS=1 bash scripts/backup.sh "$recipient" "$work/both.age"
 test -s "$work/both.age"

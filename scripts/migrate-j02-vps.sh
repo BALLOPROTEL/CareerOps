@@ -3,10 +3,9 @@
 # Requires trusted administrator. No data deletion, rebuild, pull or service recreation.
 set -euo pipefail
 umask 077
-[[ $EUID = 0 && $# = 3 ]] || { echo "Usage: sudo bash scripts/migrate-j02-vps.sh APPROVED_SHA AGE_RECIPIENT PRE_BACKUP_SHA256" >&2; exit 2; }
+[[ $EUID = 0 && $# = 2 ]] || { echo "Usage: sudo bash scripts/migrate-j02-vps.sh APPROVED_SHA PRE_BACKUP_SHA256" >&2; exit 2; }
 expected=$1
-recipient=$2
-prehash=$3
+prehash=$2
 [[ "$expected" =~ ^[0-9a-f]{40}$ && "$prehash" =~ ^[0-9a-f]{64}$ ]]
 cd /home/careerops/apps/CareerOps
 test "$(git -c safe.directory="$PWD" rev-parse HEAD)" = "$expected"
@@ -27,6 +26,9 @@ test -d /var/lib/careerops/backups
 # Serialize against both old and new backup scripts using their existing lock.
 (
   flock -n 9
+  # Refuse pre-existing or partial database state BEFORE touching the installed service.
+  test "$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d postgres -c "SELECT count(*) FROM pg_database WHERE datname='careerops'")" = 0
+  test "$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d postgres -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('careerops_owner','careerops_runtime')")" = 0
   # Install compatible script BEFORE the new database exists.
   staged=$(mktemp /usr/local/libexec/.careerops-backup.XXXXXXXX)
   install -o root -g root -m 755 scripts/backup.sh "$staged"

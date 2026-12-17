@@ -33,7 +33,7 @@ PY
 dc=(docker compose --env-file "$envpath" -p "$project")
 "${dc[@]}" up -d --no-build --pull never --wait postgres
 "${dc[@]}" exec -T postgres pg_restore -U postgres -d n8n --exit-on-error < "$work/n8n.dump"
-"${dc[@]}" run --rm --no-deps -T --entrypoint tar n8n -C /home/node/.n8n -xf - < "$work/n8n-data.tar"
+"${dc[@]}" run --rm --no-deps --pull never -T --entrypoint tar n8n -C /home/node/.n8n -xf - < "$work/n8n-data.tar"
 if [[ -f "$work/careerops.dump" ]]; then
   bash scripts/provision-business.sh "$project" --empty "$envpath"
   "${dc[@]}" exec -T postgres pg_restore -U postgres -d careerops --exit-on-error < "$work/careerops.dump"

@@ -45,6 +45,13 @@ phase="encrypted backup"
 docker compose exec -T n8n sh -ec 'printf synthetic > /home/node/.n8n/ci-backup-probe'
 age-keygen -o "$work/identity" >/dev/null 2>&1
 recipient=$(age-keygen -y "$work/identity")
+# An expected but missing business DB must never generate a successful incomplete archive.
+if CAREEROPS_REQUIRE_BUSINESS=1 bash scripts/backup.sh "$recipient" "$work/missing.age"; then
+  echo "Unexpected incomplete backup"; exit 1
+fi
+test ! -e "$work/missing.age"
+curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:5678/healthz/readiness >/dev/null
+echo "PASS: missing required business database rejected and n8n recovered"
 bash scripts/backup.sh "$recipient" "$work/backup.age"
 phase="isolated restore"
 bash scripts/restore-new.sh "$work/backup.age" "$work/identity" "$restore_project" "$work/restore.env"
