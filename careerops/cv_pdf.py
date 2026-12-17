@@ -13,7 +13,7 @@ _LOCK=RLock()
 class LayoutError(ValueError):
     pass
 
-def render_cv(profile,selection,*,font_dir="/usr/share/fonts/truetype/dejavu"):
+def render_cv(profile,selection,*,target_title=None,font_dir="/usr/share/fonts/truetype/dejavu"):
     """Return PDF bytes for manual review; no file IO except installed fonts, no network.
     Facts must be exact members of the approved document. No truncation or hidden content.
     """
@@ -69,6 +69,10 @@ def render_cv(profile,selection,*,font_dir="/usr/share/fonts/truetype/dejavu"):
                 y-=leading
         write(profile.name,"CareerOpsBold",21,27,"#142B3D")
         write(profile.headline,"CareerOpsSans",12,17,"#253C4C")
+        if target_title is not None:
+            if not isinstance(target_title,str) or not target_title.strip() or len(target_title)>150:
+                raise LayoutError("Invalid target title")
+            write("Candidature : "+target_title,"CareerOpsBold",10,15,"#253C4C")
         for contact in profile.contact:
             write(contact,"CareerOpsSans",9,13,"#36444E")
         y-=7
