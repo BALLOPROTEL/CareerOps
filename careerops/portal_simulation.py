@@ -1,7 +1,5 @@
 """Offline browser fixture only; no external URL, credentials or submit method."""
 from dataclasses import dataclass
-from hashlib import sha256
-from html import escape
 
 @dataclass(frozen=True)
 class PortalResult:
@@ -10,14 +8,32 @@ class PortalResult:
     filled_fields: tuple[str,...]=()
     applications_sent: int=0
 
-def run_fixture(*,scenario="normal",simulation=False,emergency_stop=True):
+# Synthetic mappings only. Real provider selectors require individual qualification.
+FIXTURE_FIELDS={
+    "generic":("name","email","cv"),
+    "greenhouse":("candidate_name","candidate_email","resume"),
+    "lever":("full_name","contact_email","resume_file"),
+}
+def run_fixture(*,scenario="normal",provider="generic",simulation=False,emergency_stop=True):
     if simulation is not True or emergency_stop is not False:
         return PortalResult("ACTION_REQUIRED","simulation disabled")
-    if scenario not in {"normal","captcha","mfa","unknown","network"}:
+    if provider not in FIXTURE_FIELDS:
+        return PortalResult("ACTION_REQUIRED","unsupported fixture provider")
+    if scenario not in {"normal","captcha","mfa","unknown","network","consent","hidden","disabled","select"}:
         raise ValueError("Unknown synthetic fixture")
     from playwright.sync_api import sync_playwright
-    extras={"normal":"","captcha":'<div data-blocker="captcha">CAPTCHA</div>',"mfa":'<div data-blocker="mfa">MFA</div>',"unknown":'<label>Unknown required question<input name="unknown" required></label>',"network":'<img src="https://blocked.example.invalid/pixel">'}
-    html='<form><label>Name<input name="name" required></label><label>Email<input name="email" required type="email"></label><label>CV<input name="cv" required type="file"></label>'+extras[scenario]+'<button type="submit">Submit</button></form>'
+    n,e,f=FIXTURE_FIELDS[provider]
+    extras={
+      "normal":"","captcha":'<div data-blocker="captcha">CAPTCHA</div>',
+      "mfa":'<div data-blocker="mfa">MFA</div>',
+      "unknown":'<label>Unknown required question<input name="unknown" required></label>',
+      "network":'<img src="https://blocked.example.invalid/pixel">',
+      "consent":'<label>Accept terms<input type="checkbox" name="consent" required></label>',
+      "hidden":'<input name="hidden-question" required style="display:none">',
+      "disabled":'<input name="disabled-question" required disabled>',
+      "select":'<select name="work_authorization" required><option value="">Choose</option></select>',
+    }
+    html=f'<form><label>Name<input name="{n}" required></label><label>Email<input name="{e}" required type="email"></label><label>CV<input name="{f}" required type="file"></label>'+extras[scenario]+'<button type="submit">Submit</button></form>'
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
         try:
@@ -35,17 +51,20 @@ def run_fixture(*,scenario="normal",simulation=False,emergency_stop=True):
                     return PortalResult("ACTION_REQUIRED","network request blocked")
                 if page.locator("[data-blocker]").count():
                     return PortalResult("ACTION_REQUIRED",page.locator("[data-blocker]").first.get_attribute("data-blocker"))
-                required=page.locator("input[required]").evaluate_all("(nodes) => nodes.map(n => n.name)")
-                if set(required)!={"name","email","cv"} or len(required)!=3:
+                required=page.locator("input[required],select[required],textarea[required]").evaluate_all("(nodes) => nodes.map(n => n.name)")
+                if set(required)!={n,e,f} or len(required)!=3:
                     return PortalResult("ACTION_REQUIRED","unknown required field")
-                page.locator('input[name="name"]').fill("Candidate Fixture")
-                page.locator('input[name="email"]').fill("fixture@example.invalid")
-                page.locator('input[name="cv"]').set_input_files({"name":"cv-fixture.pdf","mimeType":"application/pdf","buffer":b"%PDF-1.4 synthetic fixture"})
+                selectors=[page.locator(f'input[name="{field}"]') for field in (n,e,f)]
+                if any(loc.count()!=1 or not loc.is_visible() or not loc.is_enabled() for loc in selectors):
+                    return PortalResult("ACTION_REQUIRED","field unavailable")
+                selectors[0].fill("Candidate Fixture")
+                selectors[1].fill("fixture@example.invalid")
+                selectors[2].set_input_files({"name":"cv-fixture.pdf","mimeType":"application/pdf","buffer":b"%PDF-1.4 synthetic fixture"})
                 if blocked:
                     return PortalResult("ACTION_REQUIRED","network request blocked")
                 # No click on submit, no page navigation, no provider evidence.
-                assert page.locator('input[name="name"]').input_value()=="Candidate Fixture"
-                assert page.locator('input[name="email"]').input_value()=="fixture@example.invalid"
+                assert selectors[0].input_value()=="Candidate Fixture"
+                assert selectors[1].input_value()=="fixture@example.invalid"
                 return PortalResult("PREVIEW_ONLY","human review required",("name","email","cv"))
             finally:
                 context.close()

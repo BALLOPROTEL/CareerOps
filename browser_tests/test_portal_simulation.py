@@ -17,3 +17,16 @@ class PortalTests(unittest.TestCase):
     def test_stop_default(self):
         self.assertEqual(run_fixture().status,"ACTION_REQUIRED")
         self.assertEqual(run_fixture(simulation=True).status,"ACTION_REQUIRED")
+
+    def test_synthetic_provider_variants(self):
+        for provider in ("greenhouse","lever"):
+            with self.subTest(provider=provider):
+                self.assertEqual(run_fixture(provider=provider,simulation=True,emergency_stop=False).status,"PREVIEW_ONLY")
+        self.assertEqual(run_fixture(provider="unknown",simulation=True,emergency_stop=False).status,"ACTION_REQUIRED")
+    def test_no_automatic_consent_or_unknown_answers(self):
+        for scenario in ("consent","hidden","disabled","select"):
+            with self.subTest(scenario=scenario):
+                r=run_fixture(scenario=scenario,simulation=True,emergency_stop=False)
+                self.assertEqual(r.status,"ACTION_REQUIRED")
+                self.assertEqual(r.filled_fields,())
+                self.assertEqual(r.applications_sent,0)
