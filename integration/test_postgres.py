@@ -55,6 +55,7 @@ class PostgresTests(unittest.TestCase):
         for t in (A,B):
             assert db(f"SELECT careerops.put_profile('{t}',{quote(payload)}::jsonb)",runtime=True)=="1"
             db(f"SELECT careerops.approve_profile('{t}',1)")
+        assert db(f"SELECT emergency_stop FROM careerops.tenants WHERE id='{A}'")=="t"
         controls(A,False)
         controls(B,False)
 
@@ -100,6 +101,7 @@ class PostgresTests(unittest.TestCase):
         self.assertEqual(db(f"SELECT count(*) FROM careerops.reservations WHERE tenant_id='{A}'"),"10")
         self.assertEqual(db(f"SELECT count(*) FROM careerops.reservations WHERE tenant_id='{A}' AND quota_day=(clock_timestamp() AT TIME ZONE 'Europe/Paris')::date"),"10")
         self.assertEqual(db(f"SELECT count(*) FROM careerops.audit WHERE tenant_id='{A}' AND event='simulation_reserved'"),"10")
+        self.assertEqual(db(f"SELECT count(*) FROM careerops.audit WHERE tenant_id='{A}' AND event='simulation_blocked_quota'"),"14")
         print("PASS: 24 concurrent requests, 10 simulated and 14 quota_reached",flush=True)
 
     def test_04_stop_and_concurrent_duplicate(self):
@@ -117,3 +119,15 @@ class PostgresTests(unittest.TestCase):
         self.assertEqual(reserve(B,b),"stopped")
         self.assertEqual(db("SELECT count(*) FROM careerops.reservations WHERE mode<>'simulation' OR outcome<>'simulated'"),"0")
         print("PASS: concurrent duplicate blocked, emergency stop enforced",flush=True)
+
+    def test_05_isolation_and_rollback(self):
+        controls(B,False)
+        a=prepare(B,ingest(B,"rollback"))
+        r=str(uuid4())
+        self.assertIn("READ COMMITTED required",db(f"BEGIN ISOLATION LEVEL REPEATABLE READ; SET ROLE careerops_runtime; SELECT careerops.reserve_simulation('{B}',{a},'{r}'); COMMIT",fail=True))
+        before=db(f"SELECT count(*) FROM careerops.reservations WHERE tenant_id='{B}'")
+        db(f"BEGIN; SET ROLE careerops_runtime; SELECT careerops.reserve_simulation('{B}',{a},'{r}'); ROLLBACK")
+        self.assertEqual(db(f"SELECT count(*) FROM careerops.reservations WHERE tenant_id='{B}'"),before)
+        self.assertEqual(reserve(B,a,r),"simulated")
+        controls(B,True)
+        print("PASS: unsupported isolation rejected, rollback preserves quota",flush=True)

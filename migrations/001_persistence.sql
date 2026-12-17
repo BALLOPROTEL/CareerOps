@@ -116,7 +116,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,careerops AS $$
 BEGIN
  UPDATE careerops.tenants SET emergency_stop=stop,daily_limit=lim WHERE id=t;
  IF NOT FOUND THEN RAISE EXCEPTION 'unknown tenant'; END IF;
- INSERT INTO careerops.audit(tenant_id,event,object_id) VALUES(t,'controls_changed','simulation');
+ INSERT INTO careerops.audit(tenant_id,event,object_id) VALUES(t,'controls_changed',jsonb_build_object('stop',stop,'daily_limit',lim)::text);
 END $$;
 CREATE FUNCTION careerops.ingest_offer(t uuid,k text,e text,j text,r text,s text,x text) RETURNS bigint
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,careerops AS $$
@@ -164,6 +164,10 @@ CREATE FUNCTION careerops.reserve_simulation(t uuid,a bigint,req uuid) RETURNS t
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,careerops AS $$
 DECLARE p careerops.tenants%ROWTYPE; old_app bigint; d date; n integer;
 BEGIN
+ IF current_setting('transaction_isolation') <> 'read committed' THEN
+  RAISE EXCEPTION 'READ COMMITTED required for quota reservation';
+ END IF;
+ IF req IS NULL THEN RAISE EXCEPTION 'request id required'; END IF;
  SELECT * INTO p FROM careerops.tenants WHERE id=t FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'unknown tenant'; END IF;
  -- A retry returns a historical result, never permission to send.
@@ -172,12 +176,21 @@ BEGIN
   IF old_app<>a THEN RAISE EXCEPTION 'idempotency key conflict'; END IF;
   RETURN 'already_simulated';
  END IF;
- IF p.emergency_stop THEN RETURN 'stopped'; END IF;
+ IF p.emergency_stop THEN
+  INSERT INTO careerops.audit(tenant_id,event,object_id) VALUES(t,'simulation_blocked_stop',req::text);
+  RETURN 'stopped';
+ END IF;
  IF NOT EXISTS(SELECT 1 FROM careerops.applications WHERE tenant_id=t AND id=a) THEN RAISE EXCEPTION 'unknown application'; END IF;
- IF EXISTS(SELECT 1 FROM careerops.reservations WHERE tenant_id=t AND application_id=a) THEN RETURN 'duplicate'; END IF;
+ IF EXISTS(SELECT 1 FROM careerops.reservations WHERE tenant_id=t AND application_id=a) THEN
+  INSERT INTO careerops.audit(tenant_id,event,object_id) VALUES(t,'simulation_blocked_duplicate',req::text);
+  RETURN 'duplicate';
+ END IF;
  d := (clock_timestamp() AT TIME ZONE 'Europe/Paris')::date;
  SELECT count(*) INTO n FROM careerops.reservations WHERE tenant_id=t AND quota_day=d AND mode='simulation';
- IF n>=p.daily_limit THEN RETURN 'quota_reached'; END IF;
+ IF n>=p.daily_limit THEN
+  INSERT INTO careerops.audit(tenant_id,event,object_id) VALUES(t,'simulation_blocked_quota',req::text);
+  RETURN 'quota_reached';
+ END IF;
  INSERT INTO careerops.reservations(tenant_id,request_id,application_id,quota_day) VALUES(t,req,a,d);
  INSERT INTO careerops.audit(tenant_id,event,object_id) VALUES(t,'simulation_reserved',a::text);
  RETURN 'simulated';
