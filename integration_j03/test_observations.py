@@ -4,9 +4,9 @@ import unittest
 from test_postgres import A,B,db,quote,ingest
 from careerops.domain import offer_key
 
-def observe(t,ref="j03-1",external="j03-1",version=1,score=80,description="Synthetic",url="https://boards.greenhouse.io/fictional/jobs/1",fail=False):
-    key=offer_key(t,"fictional co","junior devops",ref)
-    vals=[t,key,"fictional co","junior devops",ref,"fixture:j03",external]
+def observe(t,ref="j03-1",external="j03-1",version=1,score=80,description="Synthetic",url="https://boards.greenhouse.io/fictional/jobs/1",fail=False,title="junior devops"):
+    key=offer_key(t,"fictional co",title,ref)
+    vals=[t,key,"fictional co",title,ref,"fixture:j03",external]
     sql="SELECT careerops.observe_offer("+",".join(map(quote,vals))+f",{version},"+",".join(map(quote,[url,description,"Paris","CDI"]))+f",{score},'priority',"+quote(json.dumps(["target_role"]))+"::jsonb,"+quote(json.dumps(["Linux"]))+"::jsonb)"
     return db(sql,runtime=True,fail=fail)
 
@@ -31,3 +31,9 @@ class ObservationTests(unittest.TestCase):
         self.assertIn("permission denied",db("SELECT * FROM careerops.offer_observations",runtime=True,fail=True))
         self.assertIn("source identity conflict",observe(A,ref="different",fail=True))
         print("PASS: enriched observations, atomic rollback, existing quota and restricted access",flush=True)
+
+    def test_04_historical_reference_less_conflict(self):
+        # Distinct unreferenced titles may be two different openings.
+        first=observe(B,ref="",external="no-ref-1",title="junior cloud")
+        self.assertEqual(first,observe(B,ref="",external="no-ref-1",title="junior cloud"))
+        self.assertIn("ambiguous reference-less identity",observe(B,ref="",external="no-ref-2",fail=True,title="junior cloud"))

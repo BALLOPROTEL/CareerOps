@@ -38,6 +38,13 @@ BEGIN
  IF u IS NULL OR u !~ '^https://[^[:space:][:cntrl:]]+$' OR strpos(u,chr(92))>0 THEN RAISE EXCEPTION 'invalid job URL'; END IF;
  IF jsonb_typeof(why) IS DISTINCT FROM 'array' OR jsonb_typeof(skills) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'invalid qualification arrays'; END IF;
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(why || skills) item(value) WHERE jsonb_typeof(value)<>'string') THEN RAISE EXCEPTION 'invalid qualification value'; END IF;
+ -- Without a verified requisition reference, do not silently merge a different source identity.
+ IF r='' AND EXISTS(
+  SELECT 1 FROM careerops.offers o2 JOIN careerops.offer_sources os
+    ON os.tenant_id=o2.tenant_id AND os.offer_id=o2.id
+  WHERE o2.tenant_id=t AND o2.canonical_key=k
+    AND (os.source,os.external_id) IS DISTINCT FROM (s,x)
+ ) THEN RAISE EXCEPTION 'ambiguous reference-less identity'; END IF;
  o:=careerops.ingest_offer(t,k,e,j,r,s,x);
  INSERT INTO careerops.offer_observations(tenant_id,source,external_id,profile_version,job_url,description,location,contract_signal,score,decision,reasons,matched_skills)
  VALUES(t,s,x,v,u,d,l,c,sc,decision_value,why,skills)
