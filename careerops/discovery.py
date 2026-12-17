@@ -39,7 +39,7 @@ class Board:
     allowed_hosts: tuple[str,...]
     region: str="global"
     def __post_init__(self):
-        if self.provider not in {"greenhouse","lever"} or not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}",self.slug):
+        if self.provider not in {"greenhouse","lever"} or not re.fullmatch(r"[a-zA-Z0-9_-]{1,70}",self.slug):
             raise ValueError("Invalid board")
         field(self.employer)
         if self.region not in {"global","eu"} or (self.provider=="greenhouse" and self.region!="global"):
@@ -96,6 +96,7 @@ def parse_feed(board,payload):
         seen.add(external)
         if board.provider=="greenhouse":
             loc=row.get("location") or {}
+            if not isinstance(loc,dict): raise ValueError("Invalid location")
             title=field(row.get("title"))
             url=_url(row.get("absolute_url"),board)
             description=plain(row.get("content"))
@@ -107,6 +108,7 @@ def parse_feed(board,payload):
             contract=""
         else:
             cat=row.get("categories") or {}
+            if not isinstance(cat,dict): raise ValueError("Invalid categories")
             title=field(row.get("text"))
             url=_url(row.get("hostedUrl"),board)
             description=plain(row.get("descriptionPlain") or row.get("description"))
