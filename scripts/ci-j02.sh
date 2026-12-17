@@ -28,5 +28,9 @@ if { echo 'SET ROLE careerops_owner;'; cat migrations/002_offer_observations.sql
   echo "Unexpected repeated migration 002"; exit 1
 fi
 PYTHONPATH="$PWD/integration:$PWD" python3 -m unittest discover -s integration_j03 -v
+{ echo 'SET ROLE careerops_owner;'; cat migrations/003_cv_documents.sql; } | psql -d careerops
+PYTHONPATH="$PWD/integration:$PWD" python3 -m unittest discover -s integration_j04 -v
+{ echo 'SET ROLE careerops_owner;'; cat migrations/004_simulation_ledger.sql; } | psql -d careerops
+PYTHONPATH="$PWD/integration:$PWD" python3 -m unittest discover -s integration_j05 -v
 bash scripts/ci-j02-encrypted.sh
 bash scripts/scan-images.sh postgres

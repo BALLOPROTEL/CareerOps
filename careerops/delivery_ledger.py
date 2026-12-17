@@ -82,3 +82,16 @@ def _cell(value):
     # Prevent spreadsheet formula interpretation, including leading whitespace.
     v=value.lstrip()
     return "'"+value if v and v[0] in "=+-@" else value
+
+def record_simulated_delivery(repository,application_id,reservation_id,documentary_version):
+    """Database-backed simulation acknowledgement, not provider evidence.
+    Caller owns transaction; SQL validates actual reservation and stored artifact.
+    """
+    if type(application_id) is not int or application_id<1 or type(documentary_version) is not int or documentary_version<1:
+        raise ValueError("Invalid application or version")
+    result=repository._scalar(
+        "SELECT careerops.record_simulated_delivery(%s::uuid,%s::bigint,%s::uuid,%s::integer)",
+        (repository.tenant_id,application_id,str(UUID(str(reservation_id))),documentary_version))
+    if not isinstance(result,dict) or result.get("status")!="SIMULATED_NOT_SENT" or result.get("applications_sent")!=0:
+        raise ValueError("Unexpected ledger acknowledgement; rollback required")
+    return result

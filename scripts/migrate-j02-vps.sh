@@ -8,8 +8,10 @@ expected=$1
 prehash=$2
 [[ "$expected" =~ ^[0-9a-f]{40}$ && "$prehash" =~ ^[0-9a-f]{64}$ ]]
 cd /home/careerops/apps/CareerOps
-test "$(git -c safe.directory="$PWD" rev-parse HEAD)" = "$expected"
-test -z "$(git -c safe.directory="$PWD" status --porcelain)"
+# Check Git as the deployment account, without refreshing the index as root.
+git_check() { sudo -H -u careerops -- git --no-optional-locks "$@"; }
+test "$(git_check rev-parse HEAD)" = "$expected"
+test -z "$(git_check status --porcelain)"
 export COMPOSE_PROJECT_NAME=careerops TMPDIR=/dev/shm
 # Check the administrator's prior independently copied backup by its digest.
 # The operator must compare the same digest on the PC; this is not remote verification.

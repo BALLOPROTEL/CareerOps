@@ -35,7 +35,7 @@ dc=(docker compose --env-file "$work/restore.env" -p "$project")
 test -z "$("${dc[@]}" ps -q n8n)"
 test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d n8n -c 'SELECT value FROM ci_dual_probe')" = x
 test "$("${dc[@]}" run --rm --no-deps -T --entrypoint cat n8n /home/node/.n8n/ci-dual-probe)" = synthetic
-for table in schema_migrations tenants profiles offers offer_sources applications reservations audit offer_observations; do
+for table in schema_migrations tenants profiles offers offer_sources applications reservations audit offer_observations cv_documents cv_artifacts simulation_ledger; do
   q="SELECT md5(coalesce(string_agg(to_jsonb(t)::text, ',' ORDER BY to_jsonb(t)::text),'')) FROM careerops.$table t"
   original=$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "$q")
   restored=$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "$q")

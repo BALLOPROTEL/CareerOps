@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "name": "Camille Exemple",
+  "headline": "Ingénieur DevOps junior - Profil fictif",
+  "contact": [
+    "Paris, France | camille@example.invalid",
+    "Disponible en septembre 2027"
+  ],
+  "approved": true,
+  "locale": "fr",
+  "facts": [
+    {
+      "id": "exp1",
+      "section": "experience",
+      "context": "production",
+      "text": "Entreprise Alpha (fictive) - Alternance IT Ops, 2025-2027. Livraisons applicatives, contrôles et suivi des incidents en production.",
+      "tags": [
+        "Linux",
+        "production"
+      ],
+      "evidence_ref": "fixture:exp1",
+      "approved": true
+    },
+    {
+      "id": "exp2",
+      "section": "experience",
+      "context": "production",
+      "text": "Automatisation de tâches récurrentes et suivi des traitements batch.",
+      "tags": [
+        "automatisation",
+        "Linux"
+      ],
+      "evidence_ref": "fixture:exp2",
+      "approved": true
+    },
+    {
+      "id": "prj1",
+      "section": "project",
+      "context": "project",
+      "text": "Déploiement de microservices sous Docker Compose et Kubernetes en laboratoire.",
+      "tags": [
+        "Docker",
+        "Kubernetes"
+      ],
+      "evidence_ref": "fixture:prj1",
+      "approved": true
+    },
+    {
+      "id": "prj2",
+      "section": "project",
+      "context": "project",
+      "text": "Pipelines CI/CD et tests d'intégration avec GitHub Actions.",
+      "tags": [
+        "CI/CD",
+        "GitHub Actions"
+      ],
+      "evidence_ref": "fixture:prj2",
+      "approved": true
+    },
+    {
+      "id": "edu1",
+      "section": "education",
+      "context": "education",
+      "text": "École Exemple - Mastère informatique, 2025-2027 (en cours).",
+      "tags": [
+        "informatique"
+      ],
+      "evidence_ref": "fixture:edu1",
+      "approved": true
+    },
+    {
+      "id": "tr1",
+      "section": "training",
+      "context": "training",
+      "text": "Formation administration Linux suivie ; examen de certification non obtenu.",
+      "tags": [
+        "Linux"
+      ],
+      "evidence_ref": "fixture:tr1",
+      "approved": true
+    },
+    {
+      "id": "sk1",
+      "section": "skill",
+      "context": "production",
+      "text": "Linux, scripting, supervision des traitements.",
+      "tags": [
+        "Linux",
+        "scripting"
+      ],
+      "evidence_ref": "fixture:sk1",
+      "approved": true
+    },
+    {
+      "id": "sk2",
+      "section": "skill",
+      "context": "project",
+      "text": "Git, Docker, Kubernetes (laboratoire), PostgreSQL.",
+      "tags": [
+        "Git",
+        "Docker",
+        "Kubernetes",
+        "PostgreSQL"
+      ],
+      "evidence_ref": "fixture:sk2",
+      "approved": true
+    },
+    {
+      "id": "lang1",
+      "section": "language",
+      "context": "other",
+      "text": "Français : C1 ; anglais : B1.",
+      "tags": [],
+      "evidence_ref": "fixture:lang1",
+      "approved": true
+    },
+    {
+      "id": "unverified",
+      "section": "certification",
+      "context": "other",
+      "text": "Certification AWS non vérifiée.",
+      "tags": [
+        "AWS"
+      ],
+      "evidence_ref": "fixture:unverified",
+      "approved": false
+    }
+  ]
+}
