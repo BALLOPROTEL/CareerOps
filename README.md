@@ -2,7 +2,7 @@
 
 Plateforme personnelle d'automatisation de recherche d'emploi : qualification des offres, CV personnalisés, candidature, suivi et réponses courantes aux recruteurs.
 
-**État : J00 — fondations, mode simulation uniquement.** Aucun VPS ni connecteur réel n'est déployé. Aucun envoi réel depuis ce projet.
+**État : J00 clôturé (CI main 7/7), J01 infrastructure en cours — simulation uniquement.** Aucun VPS ni connecteur réel n'est déployé. Aucun envoi réel depuis ce projet.
 
 ## Objectifs
 - 10 candidatures pertinentes par jour, priorité aux annonces ouvertes ; spontanées en complément.
@@ -22,5 +22,7 @@ python -m unittest discover -s tests -v
 - [Sécurité et confidentialité](SECURITY.md)
 - [Feuille de route](docs/roadmap.md)
 - [Préparation du VPS](docs/vps.md)
+- [Comparatif VPS](docs/j01-vps-comparison.md)
+- [Runbook infrastructure J01](docs/j01-deployment.md)
 
 La tâche ChatGPT actuelle reste seule responsable des envois réels jusqu'à une bascule explicite, après recette et réconciliation du registre. Ne jamais placer de données candidat, CV réels, secrets ou exports d'e-mails dans Git.

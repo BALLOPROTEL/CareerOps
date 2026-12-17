@@ -18,7 +18,7 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y age
       - run: python3 scripts/init-env.py
       - run: |
-          bash -n scripts/backup.sh scripts/restore-new.sh scripts/ci-smoke.sh
+          for script in scripts/*.sh; do bash -n "$script"; done
           sh -n infra/postgres/init-n8n.sh
           docker compose version
           bash scripts/ci-smoke.sh

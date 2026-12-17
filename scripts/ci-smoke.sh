@@ -24,7 +24,7 @@ curl --fail --silent --show-error http://127.0.0.1:5678/healthz/readiness >/dev/
 # Test real application credentials over TCP, and least privilege.
 docker compose exec -T postgres sh -ec '
   export PGPASSWORD="$N8N_DB_PASSWORD"
-  flags=$(psql -h 127.0.0.1 -U n8n_app -d n8n -Atc "SELECT rolsuper::int || rolcreatedb::int || rolcreaterole::int || rolreplication::int FROM pg_roles WHERE rolname=current_user")
+  flags=$(psql -h 127.0.0.1 -U n8n_app -d n8n -Atc "SELECT concat(rolsuper::int, rolcreatedb::int, rolcreaterole::int, rolreplication::int) FROM pg_roles WHERE rolname=current_user")
   test "$flags" = 0000
   psql -h 127.0.0.1 -U n8n_app -d n8n -v ON_ERROR_STOP=1 -c "CREATE TABLE ci_backup_probe (value text); INSERT INTO ci_backup_probe VALUES (chr(115)||chr(121)||chr(110)||chr(116)||chr(104)||chr(101)||chr(116)||chr(105)||chr(99));" >/dev/null
 '
@@ -40,4 +40,5 @@ dc=(docker compose --env-file "$work/restore.env" -p "$restore_project")
 # The fixture contains no active workflows. Start explicitly on a different port.
 N8N_LOCAL_PORT=5679 "${dc[@]}" up -d --wait --wait-timeout 360
 curl --fail --silent --show-error http://127.0.0.1:5679/healthz/readiness >/dev/null
+curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 2 http://127.0.0.1:5678/healthz/readiness >/dev/null
 echo "PASS: readiness, least privilege, local binding, encrypted backup, isolated restore and restart."
