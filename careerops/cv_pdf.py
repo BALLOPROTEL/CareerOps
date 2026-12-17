@@ -33,7 +33,7 @@ def render_cv(profile,selection,*,target_title=None,font_dir="/usr/share/fonts/t
         for label,filename in fonts.items():
             pdfmetrics.registerFont(TTFont(label,str(Path(font_dir)/filename)))
         buffer=BytesIO()
-        c=canvas.Canvas(buffer,pagesize=A4,pageCompression=1,invariant=1)
+        c=canvas.Canvas(buffer,pagesize=A4,pageCompression=1,invariant=1,initialFontName="CareerOpsSans")
         c.setTitle("CV - "+profile.name)
         c.setAuthor(profile.name)
         c.setSubject("Curriculum vitae")
@@ -72,7 +72,8 @@ def render_cv(profile,selection,*,target_title=None,font_dir="/usr/share/fonts/t
         if target_title is not None:
             if not isinstance(target_title,str) or not target_title.strip() or len(target_title)>150:
                 raise LayoutError("Invalid target title")
-            write("Candidature : "+target_title,"CareerOpsBold",10,15,"#253C4C")
+            if target_title.strip().casefold()!=profile.headline.split("|",1)[0].strip().casefold():
+                write("Candidature : "+target_title,"CareerOpsBold",10,15,"#253C4C")
         for contact in profile.contact:
             write(contact,"CareerOpsSans",9,13,"#36444E")
         y-=7
@@ -84,11 +85,33 @@ def render_cv(profile,selection,*,target_title=None,font_dir="/usr/share/fonts/t
             facts=[f for f in selection.facts if f.section==section]
             if not facts: continue
             write(LABELS[section].upper(),"CareerOpsBold",10.5,17,"#142B3D")
+            # The document order is the reviewed source order, not relevance order.
+            # Group only identical explicit prefixes in the same section/context.
+            # No fact text is rewritten: prefix + separator + tail reconstructs it.
+            facts.sort(key=profile.facts.index)
+            groups={}
             for fact in facts:
-                prefix=CONTEXT[fact.context]+": " if fact.section in {"project","training","skill"} else ""
-                write(prefix+fact.text,"CareerOpsSans",10,14,"#202B33",margin+7)
-                y-=3
-            y-=6
+                prefix,sep,tail=fact.text.partition(" — ")
+                key=(fact.context,prefix) if section in {"experience","project"} and sep and prefix.strip() and tail.strip() else None
+                if key is not None: groups.setdefault(key,[]).append(fact)
+            printed=set()
+            for fact in facts:
+                prefix,sep,tail=fact.text.partition(" — ")
+                key=(fact.context,prefix)
+                members=groups.get(key,[])
+                if len(members)>1:
+                    if key in printed: continue
+                    printed.add(key)
+                    write(prefix,"CareerOpsBold",10,14,"#253C4C",margin+3)
+                    for member in members:
+                        write("• "+member.text.partition(" — ")[2],"CareerOpsSans",10,13,"#202B33",margin+10)
+                        y-=1
+                else:
+                    label={"production":"Production IT","project":"Projets techniques","other":"Autres compétences"}.get(fact.context,CONTEXT[fact.context])
+                    lead=label+" : " if section=="skill" else ""
+                    write(lead+fact.text,"CareerOpsSans",10,13,"#202B33",margin+3)
+                    y-=2
+            y-=5
         c.showPage()
         c.save()
         return buffer.getvalue()
