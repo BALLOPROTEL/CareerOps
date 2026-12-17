@@ -29,4 +29,8 @@ jobs:
           digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
           test -n "$digest"
           echo "Scanning $digest (linux/amd64)"
-          docker run --rm "$TRIVY_IMAGE" image --image-src remote --platform linux/amd64 --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress "$digest"
+          # Scan the already-pulled amd64 image, without a second registry pull or Docker socket.
+          archive=$(mktemp -d)
+          trap 'rm -rf "$archive"' EXIT
+          docker image save --output "$archive/image.tar" "$image"
+          docker run --rm --mount "type=bind,source=$archive,target=/scan,readonly" "$TRIVY_IMAGE" image --input /scan/image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress
