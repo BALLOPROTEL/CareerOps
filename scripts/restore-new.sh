@@ -38,7 +38,7 @@ if [[ -f "$work/careerops.dump" ]]; then
   bash scripts/provision-business.sh "$project" --empty "$envpath"
   "${dc[@]}" exec -T postgres pg_restore -U postgres -d careerops --exit-on-error < "$work/careerops.dump"
   versions=$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'SELECT array_agg(version ORDER BY version)::text FROM careerops.schema_migrations')
-  [[ "$versions" = "{1}" || "$versions" = "{1,2}" || "$versions" = "{1,2,3}" ]]
+  [[ "$versions" = "{1}" || "$versions" = "{1,2}" || "$versions" = "{1,2,3}" || "$versions" = "{1,2,3,4}" ]]
   echo "PASS: business database restored"
 fi
 echo "Restored into isolated project. n8n NOT started. Inspect/deactivate restored workflows before any restart."
