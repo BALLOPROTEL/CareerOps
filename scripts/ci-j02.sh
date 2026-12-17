@@ -22,5 +22,11 @@ migrate() { { echo 'SET ROLE careerops_owner;'; cat migrations/001_persistence.s
 if migrate; then echo "Unexpected repeated migration"; exit 1; fi
 python3 -m unittest discover -s integration -v
 bash scripts/ci-j02-restore.sh
+# Upgrade only the disposable database, with J02 test data still present.
+{ echo 'SET ROLE careerops_owner;'; cat migrations/002_offer_observations.sql; } | psql -d careerops
+if { echo 'SET ROLE careerops_owner;'; cat migrations/002_offer_observations.sql; } | psql -d careerops; then
+  echo "Unexpected repeated migration 002"; exit 1
+fi
+PYTHONPATH="$PWD/integration:$PWD" python3 -m unittest discover -s integration_j03 -v
 bash scripts/ci-j02-encrypted.sh
 bash scripts/scan-images.sh postgres
