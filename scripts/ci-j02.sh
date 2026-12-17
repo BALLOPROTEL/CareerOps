@@ -28,9 +28,22 @@ if { echo 'SET ROLE careerops_owner;'; cat migrations/002_offer_observations.sql
   echo "Unexpected repeated migration 002"; exit 1
 fi
 PYTHONPATH="$PWD/integration:$PWD" python3 -m unittest discover -s integration_j03 -v
-{ echo 'SET ROLE careerops_owner;'; cat migrations/003_cv_documents.sql; } | psql -d careerops
+# Qualify grouped migration in a disposable separate Compose project is costly.
+# Prove the same SQL transaction on the current fixture database with an outer rollback.
+python3 - <<'PY' | psql -d careerops
+from pathlib import Path
+print("SET ROLE careerops_owner; BEGIN;")
+for p in ("migrations/003_cv_documents.sql","migrations/004_simulation_ledger.sql"):
+    s=Path(p).read_text().splitlines()
+    assert s.count("BEGIN;")==1 and s.count("COMMIT;")==1 and s[-1]=="COMMIT;"
+    print("\n".join(l for l in s if l not in {"BEGIN;","COMMIT;"}))
+print("ROLLBACK;")
+PY
+test "$(psql -qAt -d careerops -c 'SELECT array_agg(version ORDER BY version)::text FROM careerops.schema_migrations')" = '{1,2}'
+test "$(psql -qAt -d careerops -c "SELECT to_regclass('careerops.cv_documents') IS NULL AND to_regclass('careerops.simulation_ledger') IS NULL")" = t
+echo "PASS: grouped 003/004 transaction rollback"
+bash scripts/apply-j04-j05.sh careerops-j02-ci
 PYTHONPATH="$PWD/integration:$PWD" python3 -m unittest discover -s integration_j04 -v
-{ echo 'SET ROLE careerops_owner;'; cat migrations/004_simulation_ledger.sql; } | psql -d careerops
 PYTHONPATH="$PWD/integration:$PWD" python3 -m unittest discover -s integration_j05 -v
 bash scripts/ci-j02-encrypted.sh
 bash scripts/scan-images.sh postgres
