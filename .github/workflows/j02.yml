@@ -13,5 +13,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: bash -n scripts/ci-j02.sh
+      - run: sudo apt-get update -qq && sudo apt-get install -y age
+      - run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+          command -v age-keygen
       - run: bash scripts/ci-j02.sh
