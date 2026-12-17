@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Restore only into a NEW, isolated Compose project. Never starts n8n.
+set -euo pipefail
+umask 077
+if [[ $# != 4 ]]; then echo "Usage: bash scripts/restore-new.sh BACKUP.age AGE_IDENTITY NEW_PROJECT PRIVATE_ENV_PATH" >&2; exit 2; fi
+backup=$1
+identity=$2
+project=$3
+envpath=$4
+[[ "$project" =~ ^careerops-restore-[a-z0-9][a-z0-9-]*$ && ! -e "$envpath" ]] || { echo "Use a fresh careerops-restore-* project and unused private env path" >&2; exit 1; }
+[[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$project")" && -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$project")" ]] || { echo "Restore project already has state; refusing" >&2; exit 1; }
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+age -d -i "$identity" "$backup" > "$work/bundle.tar"
+python3 - "$work" <<'PY'
+import pathlib, sys, tarfile
+p = pathlib.Path(sys.argv[1])
+expected = {"config.env", "n8n.dump", "n8n-data.tar"}
+with tarfile.open(p / "bundle.tar") as archive:
+    members = archive.getmembers()
+    if len(members) != 3 or {m.name for m in members} != expected or not all(m.isfile() for m in members):
+        raise SystemExit("Unexpected backup members")
+    archive.extractall(p, filter="data")
+# Validate inner archive without extracting on host. Reject links and special files.
+with tarfile.open(p / "n8n-data.tar") as archive:
+    for m in archive:
+        path = pathlib.PurePosixPath(m.name)
+        if path.is_absolute() or ".." in path.parts or not (m.isfile() or m.isdir()):
+            raise SystemExit("Unsafe n8n archive member")
+PY
+(set -o noclobber; cat "$work/config.env" > "$envpath")
+dc=(docker compose --env-file "$envpath" -p "$project")
+"${dc[@]}" up -d --wait postgres
+"${dc[@]}" exec -T postgres pg_restore -U postgres -d n8n --exit-on-error < "$work/n8n.dump"
+"${dc[@]}" run --rm --no-deps -T --entrypoint tar n8n -C /home/node/.n8n -xf - < "$work/n8n-data.tar"
+echo "Restored into isolated project. n8n NOT started. Inspect/deactivate restored workflows before any restart."

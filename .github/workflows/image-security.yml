@@ -1,0 +1,37 @@
+name: Image security
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  image-vulnerabilities:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [n8n, postgres]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Scan actual Compose image (linux/amd64)
+        env:
+          SERVICE: ${{ matrix.service }}
+          TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        run: |
+          set -euo pipefail
+          python3 scripts/init-env.py
+          image=$(docker compose config --format json | python3 -c 'import json,os,sys; print(json.load(sys.stdin)["services"][os.environ["SERVICE"]]["image"])')
+          if [ "$SERVICE" = postgres ]; then
+            docker compose build --pull postgres
+          else
+            docker pull --platform linux/amd64 "$image"
+          fi
+          image_id=$(docker image inspect --format '{{.Id}}' "$image")
+          test -n "$image_id"
+          echo "Scanning $image ($image_id; linux/amd64)"
+          docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image" | grep -Fx linux/amd64
+          bash scripts/scan-images.sh "$SERVICE"

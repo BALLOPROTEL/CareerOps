@@ -1,0 +1,24 @@
+name: n8n upstream candidate (qualification only)
+on:
+  pull_request:
+    paths: ['.github/workflows/n8n-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan-prerelease:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CANDIDATE: docker.n8n.io/n8nio/n8n:3.7.1
+      TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - name: Evaluate upstream prerelease without changing deployed version
+        run: |
+          set -euo pipefail
+          docker pull --platform linux/amd64 "$CANDIDATE"
+          docker image inspect --format '{{json .RepoDigests}}' "$CANDIDATE"
+          archive=$(mktemp -d)
+          trap 'rm -rf "$archive"' EXIT
+          docker image save --output "$archive/image.tar" "$CANDIDATE"
+          docker run --rm --mount "type=bind,source=$archive,target=/scan,readonly" "$TRIVY_IMAGE" image --input /scan/image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress

@@ -1,0 +1,24 @@
+name: Infrastructure CI
+on:
+  pull_request:
+    paths: ['compose.yaml', '.env.example', 'infra/**', 'scripts/**', '.github/workflows/infra.yml']
+  push:
+    branches: [main]
+    paths: ['compose.yaml', '.env.example', 'infra/**', 'scripts/**', '.github/workflows/infra.yml']
+permissions:
+  contents: read
+jobs:
+  compose-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y age
+      - run: python3 scripts/init-env.py
+      - run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+          sh -n infra/postgres/init-n8n.sh
+          docker compose version
+          bash scripts/ci-smoke.sh
