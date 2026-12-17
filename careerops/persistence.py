@@ -49,3 +49,9 @@ class Repository:
 
     def reserve_simulation(self, application_id, request_id):
         return self._scalar("SELECT careerops.reserve_simulation(%s::uuid,%s::bigint,%s::uuid)", (self.tenant_id,application_id,str(UUID(str(request_id)))))
+
+    def approved_profile(self):
+        return self._scalar("SELECT careerops.approved_profile(%s::uuid)", (self.tenant_id,))
+
+    def simulation_status(self):
+        return self._scalar("SELECT careerops.simulation_status(%s::uuid)", (self.tenant_id,))

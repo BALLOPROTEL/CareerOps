@@ -131,3 +131,15 @@ class PostgresTests(unittest.TestCase):
         self.assertEqual(reserve(B,a,r),"simulated")
         controls(B,True)
         print("PASS: unsupported isolation rejected, rollback preserves quota",flush=True)
+
+    def test_06_read_models_and_owner(self):
+        profile=json.loads(db(f"SELECT careerops.approved_profile('{A}')",runtime=True))
+        self.assertEqual(profile["version"],1)
+        self.assertEqual(profile["data"]["availability"],"2027-09-01")
+        status=json.loads(db(f"SELECT careerops.simulation_status('{A}')",runtime=True))
+        self.assertEqual(status["mode"],"simulation")
+        self.assertEqual(status["applications_sent"],0)
+        self.assertEqual(status["simulated_today"],10)
+        self.assertEqual(db("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_roles r ON r.oid=p.proowner WHERE n.nspname='careerops' AND p.prosecdef AND r.rolsuper"),"0")
+        self.assertEqual(db("SELECT count(*) FROM careerops.schema_migrations"),"1")
+        print("PASS: approved profile, simulation read model and non-superuser function ownership",flush=True)

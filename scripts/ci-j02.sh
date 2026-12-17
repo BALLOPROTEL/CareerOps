@@ -16,10 +16,13 @@ docker compose build --pull postgres
 docker compose up -d --no-build --pull never --wait postgres
 psql() { docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres "$@"; }
 psql -d postgres -c "CREATE ROLE careerops_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;"
-psql -d postgres -c "CREATE DATABASE careerops;"
+psql -d postgres -c "CREATE ROLE careerops_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;"
+psql -d postgres -c "CREATE DATABASE careerops OWNER careerops_owner;"
 psql -d careerops -c "REVOKE ALL ON DATABASE careerops FROM PUBLIC; GRANT CONNECT ON DATABASE careerops TO careerops_runtime; REVOKE CREATE ON SCHEMA public FROM PUBLIC;"
 if psql -d n8n < migrations/001_persistence.sql; then echo "Unexpected migration into n8n"; exit 1; fi
-psql -d careerops < migrations/001_persistence.sql
-if psql -d careerops < migrations/001_persistence.sql; then echo "Unexpected repeated migration"; exit 1; fi
+migrate() { { echo 'SET ROLE careerops_owner;'; cat migrations/001_persistence.sql; } | psql -d careerops; }
+migrate
+if migrate; then echo "Unexpected repeated migration"; exit 1; fi
 python3 -m unittest discover -s integration -v
+bash scripts/ci-j02-restore.sh
 bash scripts/scan-images.sh postgres

@@ -195,6 +195,21 @@ BEGIN
  INSERT INTO careerops.audit(tenant_id,event,object_id) VALUES(t,'simulation_reserved',a::text);
  RETURN 'simulated';
 END $$;
+-- Read only through the trusted service boundary, never expose this role to end users.
+CREATE FUNCTION careerops.approved_profile(t uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,careerops AS $$
+ SELECT jsonb_build_object('version',version,'data',data)
+ FROM careerops.profiles WHERE tenant_id=t AND approved ORDER BY version DESC LIMIT 1
+$$;
+CREATE FUNCTION careerops.simulation_status(t uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,careerops AS $$
+ SELECT jsonb_build_object('mode',p.mode,'emergency_stop',p.emergency_stop,'daily_limit',p.daily_limit,
+  'quota_day',(statement_timestamp() AT TIME ZONE 'Europe/Paris')::date,
+  'simulated_today',(SELECT count(*) FROM careerops.reservations r WHERE r.tenant_id=p.id
+   AND r.quota_day=(statement_timestamp() AT TIME ZONE 'Europe/Paris')::date AND r.mode='simulation'),
+  'applications_sent',0)
+ FROM careerops.tenants p WHERE p.id=t
+$$;
 REVOKE ALL ON ALL TABLES IN SCHEMA careerops FROM PUBLIC,careerops_runtime;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA careerops FROM PUBLIC,careerops_runtime;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA careerops FROM PUBLIC,careerops_runtime;
@@ -202,6 +217,7 @@ GRANT USAGE ON SCHEMA careerops TO careerops_runtime;
 GRANT EXECUTE ON FUNCTION careerops.put_profile(uuid,jsonb),
  careerops.ingest_offer(uuid,text,text,text,text,text,text),
  careerops.prepare_application(uuid,bigint,integer,text),
- careerops.reserve_simulation(uuid,bigint,uuid) TO careerops_runtime;
+ careerops.reserve_simulation(uuid,bigint,uuid),
+ careerops.approved_profile(uuid), careerops.simulation_status(uuid) TO careerops_runtime;
 INSERT INTO careerops.schema_migrations(version) VALUES(1);
 COMMIT;
