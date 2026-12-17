@@ -1,8 +1,8 @@
 -- J02 migration 001. Apply in a dedicated careerops database, never n8n.
 BEGIN;
-DO $ BEGIN
+DO $guard$ BEGIN
  IF current_database() <> 'careerops' THEN RAISE EXCEPTION 'Dedicated careerops database required'; END IF;
-END $;
+END $guard$;
 CREATE SCHEMA careerops;
 REVOKE ALL ON SCHEMA careerops FROM PUBLIC;
 CREATE TABLE careerops.schema_migrations(version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT clock_timestamp());
