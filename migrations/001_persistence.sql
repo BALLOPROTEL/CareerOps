@@ -1,5 +1,8 @@
 -- J02 migration 001. Apply in a dedicated careerops database, never n8n.
 BEGIN;
+DO $ BEGIN
+ IF current_database() <> 'careerops' THEN RAISE EXCEPTION 'Dedicated careerops database required'; END IF;
+END $;
 CREATE SCHEMA careerops;
 REVOKE ALL ON SCHEMA careerops FROM PUBLIC;
 CREATE TABLE careerops.schema_migrations(version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT clock_timestamp());
@@ -82,6 +85,17 @@ BEGIN
  OR jsonb_typeof(p->'availability') IS DISTINCT FROM 'string'
  OR p->>'availability' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
  THEN RAISE EXCEPTION 'invalid profile'; END IF;
+ IF EXISTS(SELECT 1 FROM jsonb_object_keys(p) AS k(key) WHERE key NOT IN ('target_roles','skills','availability','regions','contract_types')) THEN RAISE EXCEPTION 'unknown profile fields'; END IF;
+ IF jsonb_array_length(p->'target_roles')=0 OR jsonb_array_length(p->'skills')=0 THEN RAISE EXCEPTION 'empty profile lists'; END IF;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements((p->'target_roles') || (p->'skills')) AS item(value) WHERE jsonb_typeof(value)<>'string' OR btrim(value #>> '{}')='') THEN RAISE EXCEPTION 'invalid profile list'; END IF;
+ IF p ? 'regions' THEN
+  IF jsonb_typeof(p->'regions')<>'array' THEN RAISE EXCEPTION 'invalid regions'; END IF;
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(p->'regions') AS item(value) WHERE jsonb_typeof(value)<>'string' OR btrim(value #>> '{}')='') THEN RAISE EXCEPTION 'invalid regions'; END IF;
+ END IF;
+ IF p ? 'contract_types' THEN
+  IF jsonb_typeof(p->'contract_types')<>'array' THEN RAISE EXCEPTION 'invalid contract types'; END IF;
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(p->'contract_types') AS item(value) WHERE jsonb_typeof(value)<>'string' OR btrim(value #>> '{}')='') THEN RAISE EXCEPTION 'invalid contract types'; END IF;
+ END IF;
  PERFORM (p->>'availability')::date;
  SELECT coalesce(max(version),0)+1 INTO v FROM careerops.profiles WHERE tenant_id=t;
  INSERT INTO careerops.profiles(tenant_id,version,data) VALUES(t,v,p);
@@ -106,10 +120,15 @@ BEGIN
 END $$;
 CREATE FUNCTION careerops.ingest_offer(t uuid,k text,e text,j text,r text,s text,x text) RETURNS bigint
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,careerops AS $$
-DECLARE o bigint; existing bigint;
+DECLARE o bigint; existing bigint; expected text; kind text; identity_value text;
 BEGIN
  PERFORM 1 FROM careerops.tenants WHERE id=t FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'unknown tenant'; END IF;
+ IF e IS NULL OR j IS NULL OR r IS NULL OR k IS NULL OR btrim(e)='' OR btrim(j)='' THEN RAISE EXCEPTION 'invalid offer identity'; END IF;
+ kind := CASE WHEN r='' THEN 'title' ELSE 'ref' END;
+ identity_value := CASE WHEN r='' THEN j ELSE r END;
+ expected := encode(sha256(convert_to(length(t::text)||':'||t::text||length(e)||':'||e||length(kind)||':'||kind||length(identity_value)||':'||identity_value,'UTF8')),'hex');
+ IF k<>expected THEN RAISE EXCEPTION 'canonical key mismatch'; END IF;
  SELECT id INTO o FROM careerops.offers WHERE tenant_id=t AND canonical_key=k;
  SELECT offer_id INTO existing FROM careerops.offer_sources WHERE tenant_id=t AND source=s AND external_id=x;
  IF existing IS NOT NULL AND existing IS DISTINCT FROM o THEN RAISE EXCEPTION 'source identity conflict; manual reconciliation'; END IF;
