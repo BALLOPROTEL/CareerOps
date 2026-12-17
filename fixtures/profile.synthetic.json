@@ -1,0 +1,23 @@
+{
+  "target_roles": [
+    "DevOps Engineer",
+    "Cloud Engineer",
+    "SRE",
+    "Platform Engineer",
+    "DevSecOps Engineer"
+  ],
+  "skills": [
+    "Linux",
+    "Git",
+    "CI/CD"
+  ],
+  "availability": "2027-09-01",
+  "regions": [
+    "France",
+    "Île-de-France"
+  ],
+  "contract_types": [
+    "CDI",
+    "Graduate Program"
+  ]
+}
