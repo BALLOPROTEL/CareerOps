@@ -34,7 +34,7 @@ members=(config.env n8n.dump n8n-data.tar)
 case "$business" in
   1)
     version=$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'SELECT array_agg(version ORDER BY version)::text FROM careerops.schema_migrations')
-    [[ "$version" = "{1}" || "$version" = "{1,2}" || "$version" = "{1,2,3}" ]] || { echo "Unsupported business schema" >&2; exit 1; }
+    [[ "$version" = "{1}" || "$version" = "{1,2}" || "$version" = "{1,2,3}" || "$version" = "{1,2,3,4}" ]] || { echo "Unsupported business schema" >&2; exit 1; }
     docker compose exec -T postgres pg_dump -U postgres -d careerops -Fc > "$work/careerops.dump"
     test -s "$work/careerops.dump"
     members+=(careerops.dump)
