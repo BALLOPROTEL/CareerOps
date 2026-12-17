@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "provider": "greenhouse",
+      "slug": "dataiku",
+      "employer": "Dataiku",
+      "region": "global",
+      "allowed_hosts": [
+        "job-boards.greenhouse.io",
+        "boards.greenhouse.io"
+      ],
+      "careers_url": "https://www.dataiku.com/company/careers",
+      "board_url": "https://job-boards.greenhouse.io/dataiku",
+      "verified_on": "2026-12-17",
+      "enabled": false
+    },
+    {
+      "provider": "lever",
+      "slug": "contentsquare",
+      "employer": "Contentsquare",
+      "region": "global",
+      "allowed_hosts": [
+        "jobs.lever.co"
+      ],
+      "careers_url": "https://contentsquare.com/careers/",
+      "board_url": "https://jobs.lever.co/contentsquare/",
+      "verified_on": "2026-12-17",
+      "enabled": false
+    }
+  ]
+}
