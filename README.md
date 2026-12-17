@@ -1,5 +1,26 @@
 # CareerOps AI
 
-Plateforme personnelle d'automatisation de recherche d'emploi. Objectif : candidatures pertinentes et personnalisées, traçabilité des envois et suivi des recruteurs.
+Plateforme personnelle d'automatisation de recherche d'emploi : qualification des offres, CV personnalisés, candidature, suivi et réponses courantes aux recruteurs.
 
-Projet en construction. Aucun service de production ni envoi automatique n'est activé par ce dépôt. Ne jamais committer de CV réels, secrets ou données personnelles.
+**État : J00 — fondations, mode simulation uniquement.** Aucun VPS ni connecteur réel n'est déployé. Aucun envoi réel depuis ce projet.
+
+## Objectifs
+- 10 candidatures pertinentes par jour, priorité aux annonces ouvertes ; spontanées en complément.
+- 90 % d'automatisation du travail répétitif (objectif à mesurer, pas une promesse de taux de soumission).
+- Traçabilité de chaque action, non-duplication, protection des données et arrêt immédiat des envois.
+- France, priorité Île-de-France ; date de prise de poste non éliminatoire, disponibilité réelle toujours indiquée.
+
+## Démarrage développeur
+Python 3.12+ (aucune dépendance externe pour J00).
+```bash
+python -m unittest discover -s tests -v
+```
+
+## Documentation
+- [Cadrage et critères d'acceptation](docs/product.md)
+- [Architecture et décisions](docs/architecture.md)
+- [Sécurité et confidentialité](SECURITY.md)
+- [Feuille de route](docs/roadmap.md)
+- [Préparation du VPS](docs/vps.md)
+
+La tâche ChatGPT actuelle reste seule responsable des envois réels jusqu'à une bascule explicite, après recette et réconciliation du registre. Ne jamais placer de données candidat, CV réels, secrets ou exports d'e-mails dans Git.
