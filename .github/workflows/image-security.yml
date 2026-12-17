@@ -25,10 +25,15 @@ jobs:
           set -euo pipefail
           python3 scripts/init-env.py
           image=$(docker compose config --format json | python3 -c 'import json,os,sys; print(json.load(sys.stdin)["services"][os.environ["SERVICE"]]["image"])')
-          docker pull --platform linux/amd64 "$image"
-          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
-          test -n "$digest"
-          echo "Scanning $digest (linux/amd64)"
+          if [ "$SERVICE" = postgres ]; then
+            docker compose build --pull postgres
+          else
+            docker pull --platform linux/amd64 "$image"
+          fi
+          image_id=$(docker image inspect --format '{{.Id}}' "$image")
+          test -n "$image_id"
+          echo "Scanning $image ($image_id; linux/amd64)"
+          docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image" | grep -Fx linux/amd64
           # Scan the already-pulled amd64 image, without a second registry pull or Docker socket.
           archive=$(mktemp -d)
           trap 'rm -rf "$archive"' EXIT

@@ -18,6 +18,8 @@ trap cleanup EXIT
 phase="compose configuration"
 trap 'printf "FAIL phase: %s (line %s)\n" "$phase" "$LINENO" >&2' ERR
 docker compose config --quiet
+phase="build PostgreSQL candidate"
+docker compose build --pull postgres
 phase="initial startup"
 docker compose up -d --wait --wait-timeout 360
 curl --fail --silent --show-error http://127.0.0.1:5678/healthz/readiness >/dev/null
@@ -27,6 +29,8 @@ docker inspect --format '{{json .NetworkSettings.Ports}}' "$(docker compose ps -
 docker inspect --format '{{json .NetworkSettings.Ports}}' "$(docker compose ps -q n8n)" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p.get("5678/tcp")==[{"HostIp":"127.0.0.1","HostPort":"5678"}], "Unexpected n8n port bindings"; assert all(not v for k,v in p.items() if k!="5678/tcp"), "Extra published port"'
 echo "PASS: host port isolation"
 phase="database privilege and fixture"
+# The service must actually run PostgreSQL as the non-root postgres UID.
+docker compose exec -T postgres sh -ec 'test "$(awk "/^Uid:/{print \$2}" /proc/1/status)" = "$(id -u postgres)"'
 # Test real application credentials over TCP, and least privilege.
 docker compose exec -T postgres sh -ec '
   export PGPASSWORD="$N8N_DB_PASSWORD"

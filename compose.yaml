@@ -1,7 +1,11 @@
 name: careerops
 services:
   postgres:
-    image: postgres:17.12-bookworm
+    image: careerops-postgres:17.12-alpine3.25-r1
+    build:
+      context: ./infra/postgres
+      dockerfile: Dockerfile
+    pull_policy: never
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
