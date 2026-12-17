@@ -18,7 +18,8 @@ p = pathlib.Path(sys.argv[1])
 expected = {"config.env", "n8n.dump", "n8n-data.tar"}
 with tarfile.open(p / "bundle.tar") as archive:
     members = archive.getmembers()
-    if len(members) != 3 or {m.name for m in members} != expected or not all(m.isfile() for m in members):
+    names = {m.name for m in members}
+    if names not in (expected, expected | {"careerops.dump"}) or len(members) != len(names) or not all(m.isfile() for m in members):
         raise SystemExit("Unexpected backup members")
     archive.extractall(p, filter="data")
 # Validate inner archive without extracting on host. Reject links and special files.
@@ -30,7 +31,13 @@ with tarfile.open(p / "n8n-data.tar") as archive:
 PY
 (set -o noclobber; cat "$work/config.env" > "$envpath")
 dc=(docker compose --env-file "$envpath" -p "$project")
-"${dc[@]}" up -d --wait postgres
+"${dc[@]}" up -d --no-build --pull never --wait postgres
 "${dc[@]}" exec -T postgres pg_restore -U postgres -d n8n --exit-on-error < "$work/n8n.dump"
-"${dc[@]}" run --rm --no-deps -T --entrypoint tar n8n -C /home/node/.n8n -xf - < "$work/n8n-data.tar"
+"${dc[@]}" run --rm --no-deps --pull never -T --entrypoint tar n8n -C /home/node/.n8n -xf - < "$work/n8n-data.tar"
+if [[ -f "$work/careerops.dump" ]]; then
+  bash scripts/provision-business.sh "$project" --empty "$envpath"
+  "${dc[@]}" exec -T postgres pg_restore -U postgres -d careerops --exit-on-error < "$work/careerops.dump"
+  test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'SELECT max(version) FROM careerops.schema_migrations')" = 1
+  echo "PASS: business database restored"
+fi
 echo "Restored into isolated project. n8n NOT started. Inspect/deactivate restored workflows before any restart."

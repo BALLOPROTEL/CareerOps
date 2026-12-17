@@ -139,7 +139,10 @@ def qualify(offer,profile):
     role_terms=("devops","cloud","sre","site reliability","platform engineer","devsecops","infrastructure","production it","production support","observability","observabilité","ci/cd","automatisation")
     target=any(_contains(title,t) for t in role_terms) or any(_contains(title,t) for t in profile.get("target_roles",[]) if t.strip())
     if target: score+=45; reasons.append("target_role")
-    matched=tuple(sorted({s for s in profile.get("skills",[]) if s.strip() and _contains(title+" "+body,s)},key=str.casefold))
+    # A project skill may match the keyword, but its original qualification is preserved.
+    def skill_term(skill):
+        return re.sub(r"\s*\(projet\)$","",skill,flags=re.IGNORECASE).strip()
+    matched=tuple(sorted({s for s in profile.get("skills",[]) if skill_term(s) and _contains(title+" "+body,skill_term(s))},key=str.casefold))
     score+=min(25,len(matched)*5)
     if matched: reasons.append("documented_skill_overlap")
     if any(_contains(title+" "+body,t) for t in ("junior","graduate","entry level","débutant","jeune diplômé")):

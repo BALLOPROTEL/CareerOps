@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Synthetic CI-only encrypted v2 backup and isolated restore.
+set -euo pipefail
+umask 077
+test "${GITHUB_ACTIONS:-}" = true
+test "${COMPOSE_PROJECT_NAME:-}" = careerops-j02-ci
+project=careerops-restore-j02-ci
+work=$(mktemp -d)
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  if [[ -f "$work/restore.env" ]]; then
+    docker compose --env-file "$work/restore.env" -p "$project" down -v --remove-orphans >/dev/null || rc=1
+  fi
+  rm -rf "$work"
+  exit "$rc"
+}
+trap cleanup EXIT
+test -z "$(docker ps -aq --filter "label=com.docker.compose.project=$project")"
+test -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$project")"
+docker compose pull n8n
+docker compose up -d --no-build --pull never --wait --wait-timeout 360 n8n
+docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d n8n -c 'CREATE TABLE ci_dual_probe(value text); INSERT INTO ci_dual_probe VALUES (chr(120));'
+docker compose exec -T n8n sh -ec 'printf synthetic > /home/node/.n8n/ci-dual-probe'
+command -v age-keygen
+age-keygen -o "$work/identity" >/dev/null
+recipient=$(age-keygen -y "$work/identity")
+CAREEROPS_REQUIRE_BUSINESS=1 bash scripts/backup.sh "$recipient" "$work/both.age"
+test -s "$work/both.age"
+age -d -i "$work/identity" "$work/both.age" | tar -tf - > "$work/members"
+test "$(sort "$work/members" | tr '\n' ' ')" = 'careerops.dump config.env n8n-data.tar n8n.dump '
+bash scripts/restore-new.sh "$work/both.age" "$work/identity" "$project" "$work/restore.env"
+cmp -s .env "$work/restore.env"
+dc=(docker compose --env-file "$work/restore.env" -p "$project")
+test -z "$("${dc[@]}" ps -q n8n)"
+test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d n8n -c 'SELECT value FROM ci_dual_probe')" = x
+test "$("${dc[@]}" run --rm --no-deps -T --entrypoint cat n8n /home/node/.n8n/ci-dual-probe)" = synthetic
+for table in tenants profiles offers offer_sources applications reservations audit; do
+  q="SELECT md5(coalesce(string_agg(to_jsonb(t)::text, ',' ORDER BY to_jsonb(t)::text),'')) FROM careerops.$table t"
+  original=$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "$q")
+  restored=$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "$q")
+  test "$original" = "$restored"
+done
+test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SET ROLE careerops_runtime; SELECT careerops.simulation_status('00000000-0000-4000-8000-000000000001')->>'applications_sent';")" = 0
+if "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'SET ROLE careerops_runtime; SELECT * FROM careerops.profiles;' >/dev/null 2>&1; then
+  echo "Restored permissions unsafe"; exit 1
+fi
+curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:5678/healthz/readiness
+echo "PASS: encrypted dual database restore, all business rows, n8n fixture, settings, privileges and original readiness"
