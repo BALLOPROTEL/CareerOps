@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from careerops.cv_document import load_document
 from careerops.cv_facts import Fact, CVSelection
-from careerops.cv_editorial import display_text, role_parts, intro_text
+from careerops.cv_editorial import display_text, role_parts, intro_text, skill_text
 from careerops.cv_pdf import render_cv
 from careerops.cv_message import make_message
 
@@ -73,3 +73,34 @@ class EditorialTests(unittest.TestCase):
         s=CVSelection((self.facts[0],self.facts[1]),())
         flat=self.extract(p,s,[])
         self.assertIn("Société Alpha — Supervision Linux",flat)
+
+    def test_activity_labels_and_grounded_narrative(self):
+        skill=Fact("prodskill","skill","production","AutoSys, Linux, incidents, changements, déploiements.",("AutoSys","Linux","incidents","changements"),"fixture:prodskill",True)
+        edu=Fact("master","education","education","2025–2027 — École fictive : Mastère informatique, Bac+5 (en cours).",("informatique",),"fixture:master",True)
+        p=replace(self.p,facts=self.facts+(skill,edu))
+        s=p.select(["incidents","changements","AutoSys","Linux","Kubernetes"],limit=15)
+        result=intro_text(s,["incidents","changements","AutoSys","Linux","Kubernetes"],availability="2027-09-01",contract_types=("CDI",))
+        self.assertIn("Alternant IT Ops chez Société Alpha",result)
+        self.assertIn("Mastère informatique, Bac+5",result)
+        self.assertIn("le traitement d’incidents",result)
+        self.assertIn("CDI à partir de septembre 2027",result)
+        self.assertIn("Mes projets techniques",result)
+        self.assertEqual(skill_text(skill.text,skill.context),"AutoSys, Linux, traitements d’incidents, gestion du change, déploiements.")
+        self.assertEqual(skill_text("Suivi des incidents.","production"),"Suivi des incidents.")
+        self.assertNotIn("Kubernetes",result.split("Mes projets techniques")[0])
+
+    def test_diverse_projects_and_relevance(self):
+        p2=Fact("p2","project","project","Projet Delta — Déploiement d'une PWA et tests Playwright.",("PWA","Playwright"),"fixture:delta",True)
+        p3=Fact("p3","project","project","Projet Epsilon — Automatisation Jenkins et contrôles Trivy.",("Jenkins","Trivy"),"fixture:epsilon",True)
+        unapproved=replace(p3,id="unapproved-extra",text="Projet interdit — Certification imaginaire.",approved=False)
+        p=replace(self.p,facts=self.facts+(p2,p3,unapproved))
+        a=p.select(["Kubernetes","Jenkins","Trivy"],limit=12)
+        b=p.select(["PWA","Playwright","Kubernetes"],limit=12)
+        self.assertTrue({"p3","kube"}<={f.id for f in a.facts})
+        self.assertTrue({"p2","kube"}<={f.id for f in b.facts})
+        self.assertNotIn("unapproved-extra",{f.id for f in a.facts+b.facts})
+        text=self.extract(p,a,["Kubernetes","Jenkins","Trivy"])
+        self.assertIn("Projet Epsilon",text)
+        self.assertIn("Projet Gamma",text)
+        self.assertLess(text.index("Projet Epsilon"),text.index("Projet Gamma"))
+        self.assertNotIn("Projet interdit",text)
