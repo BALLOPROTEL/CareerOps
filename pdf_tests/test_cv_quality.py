@@ -8,7 +8,7 @@ import unittest
 from careerops.cv_document import load_document
 from careerops.cv_facts import Fact
 from careerops.cv_editorial import display_text
-from careerops.cv_message import make_message
+from careerops.cv_message import make_message, message_evidence
 from careerops.cv_pdf import render_cv
 
 F=Path(__file__).resolve().parents[1]/"fixtures"/"cv.synthetic.json"
@@ -57,6 +57,6 @@ class QualityTests(unittest.TestCase):
         self.assertNotIn("au poste de Ingénieur",msg.body)
         self.assertIn("« Ingénieur DevOps junior »",msg.body)
         for fid in msg.evidence_ids:
-            self.assertIn(next(f.text for f in self.selection.facts if f.id==fid),msg.body)
+            self.assertIn(message_evidence(next(f for f in self.selection.facts if f.id==fid)),msg.body)
         self.assertTrue(msg.requires_review)
         self.assertEqual(msg.applications_sent,0)
