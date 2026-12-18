@@ -119,19 +119,22 @@ def render_cv(profile,selection,*,target_title=None,keywords=(),font_dir="/usr/s
                     groups.setdefault(employer_key(f),[]).append(f)
                 for members in groups.values():
                     anchors=[(f,role_parts(f)) for f in members if role_parts(f) is not None]
-                    if section=="experience" and len(anchors)==1:
+                    # Inspect the full approved record, not just the selected subset.
+                    full_anchors=[f for f in profile.facts if f.approved and f.section==section
+                                  and employer_key(f)==employer_key(members[0]) and role_parts(f) is not None]
+                    if section=="experience" and len(anchors)==1 and len(full_anchors)==1:
                         anchor,parts=anchors[0]
                         employer,role,when,mission=parts
                         paragraph(employer+" — "+role+" | "+when,bold=True,context=anchor.context)
-                        if mission: paragraph(mission,bullet=True,context=anchor.context)
-                        others=[f for f in members if f!=anchor]
-                        for member in sorted(others,key=lambda f:-relevance(f,keywords)):
-                            paragraph(member.text.partition(" — ")[2],bullet=True,context=member.context)
+                        missions=[(anchor,mission)] if mission else []
+                        missions.extend((f,f.text.partition(" — ")[2]) for f in members if f!=anchor)
+                        for member,value in sorted(missions,key=lambda item:-relevance(item[0],keywords)):
+                            paragraph(value,bullet=True,context=member.context)
                     elif section=="project" and len(members)>1:
                         paragraph(members[0].text.partition(" — ")[0],bold=True)
                         for member in sorted(members,key=lambda f:-relevance(f,keywords)):
                             paragraph(member.text.partition(" — ")[2],bullet=True,context=member.context)
-                    elif section=="experience" and len(members)>1 and not anchors:
+                    elif section=="experience" and len(members)>1 and not full_anchors:
                         paragraph(members[0].text.partition(" — ")[0],bold=True)
                         for member in sorted(members,key=lambda f:-relevance(f,keywords)):
                             paragraph(member.text.partition(" — ")[2],bullet=True,context=member.context)
