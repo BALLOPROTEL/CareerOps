@@ -8,10 +8,26 @@ Dernière revue : 18 décembre 2026.
 
 - Infrastructure n8n/PostgreSQL sur VPS, accès privé, sauvegardes chiffrées et copies externes. Schéma métier 004 déployé. Les versions documentaires approuvées sont conservées ; restauration isolée de la dernière sauvegarde externe validée le 18 décembre 2026, puis nettoyage et readiness OK.
 - Baseline déployée : `32a62650af363b12c636d43ba44c45923f3ecce3`. Revue opérateur : readiness OK, arrêt d'urgence actif, zéro envoi. Aucun secret ou détail candidat ici.
-- PR #17 : moteur documentaire V2.3, 5/5 workflows réussis au commit `5f9d177`. Génération privée de trois variantes d'une page avec texte extractible, 18 faits chacune et polices incorporées Unicode validée par l'opérateur ; revue visuelle et comparative V2.3 réalisée : structure graphique V2.3 explicitement validée par le propriétaire le 18 décembre. Corrections rédactionnelles (articles, accroche et message) au commit `5b9a464`, CI 5/5 PASS ; nouvelle recette privée à réaliser avant qualification définitive.
-- PR #18 : parcours PDF/registre en simulation, 4/4 workflows réussis au commit `92ea822` ; branche resynchronisée sur les corrections J04 au commit `99d1ee8`, requalification en cours. Les transports Google sont factices ; workflows n8n et connecteurs réels non certifiés.
-- PR #14 et #16 : intégrées à main (`d6d688b`, `5c4f85f`), adaptateurs navigateur et secours en simulation uniquement ; CI de #14 après fusion 5/5 PASS, certification post-fusion #16 en cours à cette revue ; intégration locale Chromium 7/7 tests ; qualification des accès et fournisseurs réels restante. Aucune soumission externe.
-- PR #21 : socle de suivi recruteurs local, CI 4/4 verte ; persistance et intégration réelle restantes. PR #23 : socle de pilotage agrégé en lecture seule, CI 4/4 verte. PR #25 : première recette de volume J10 sur 20 dossiers fictifs, CI 4/4 PASS au commit `cbebb07`, deux fenêtres de quota modélisées, rollback, idempotence, pagination, arrêt d'urgence et restauration chiffrée validés ; ne vaut pas qualification n8n complète ni autorisation de mise en service. Branche resynchronisée au commit `529d571`, requalification en cours. PR #26 ouverte : exécution n8n isolée de six cas de garde sur fixtures, sans réseau ni connecteur ; CI en cours.
+- PR #17 : moteur documentaire V2.3, 5/5 workflows réussis au commit `5f9d177`. Génération privée de trois variantes d'une page avec texte extractible, 18 faits chacune et polices incorporées Unicode validée par l'opérateur ; revue visuelle et comparative V2.3 réalisée : structure graphique V2.3 explicitement validée par le propriétaire le 18 décembre. Corrections rédactionnelles (articles, accroche et message) au commit `5b9a464`, CI 5/5 PASS, fusion dans main `32fbdec`, CI push en cours à cette revue ; nouvelle recette privée à réaliser avant qualification définitive.
+- PR #18 : parcours PDF/registre en simulation, 4/4 workflows réussis au commit `92ea822` ; branche resynchronisée sur les corrections J04 au commit `99d1ee8`, requalification 4/4 PASS. Les transports Google sont factices ; workflows n8n et connecteurs réels non certifiés.
+- PR #14 et #16 : intégrées à main (`d6d688b`, `5c4f85f`), adaptateurs navigateur et secours en simulation uniquement ; CI de #14 après fusion 5/5 PASS, CI post-fusion #16 5/5 PASS ; intégration locale Chromium 7/7 tests ; qualification des accès et fournisseurs réels restante. Aucune soumission externe.
+- PR #21 : socle de suivi recruteurs local, CI 4/4 verte ; persistance et intégration réelle restantes. PR #23 : socle de pilotage agrégé en lecture seule, CI 4/4 verte. PR #25 : première recette de volume J10 sur 20 dossiers fictifs, CI 4/4 PASS au commit `cbebb07`, deux fenêtres de quota modélisées, rollback, idempotence, pagination, arrêt d'urgence et restauration chiffrée validés ; ne vaut pas qualification n8n complète ni autorisation de mise en service. Branche resynchronisée au commit `529d571`, requalification 4/4 PASS. PR #26 : 5/5 workflows PASS au commit `a6984ae`, dont le run n8n réel isolé `50294308552` : six cas de garde fictifs PASS, sans réseau ni connecteur.
+
+## Bilan J00–J10 (qualification, pas mise en production)
+
+| Lot | État vérifié / réserve |
+|---|---|
+| J00 | Cadrage et architecture validés ; gouvernance de la bascule maintenue. |
+| J01 | VPS privé, readiness, sauvegarde externe restaurée ; réserves image préversion, egress et qualification réelle maintenues. |
+| J02 | Schéma 004 et profils versionnés, restauration V2 vérifiée ; arrêt actif. |
+| J03 | Qualification et déduplication sur fixtures ; sources réelles à autoriser et vérifier. |
+| J04 | Baseline V2.3 validée ; corrections et fusion, recette du rendu corrigé sur profil privé à refaire. |
+| J05 | Recette PDF/registre sur PostgreSQL fictif ; aucun OAuth ni envoi, runtime n8n métier à intégrer. |
+| J06 | Playwright hors réseau intégré à main ; parcours réels autorisés et isolation VPS à qualifier. |
+| J07 | Secours TinyFish simulé intégré à main ; budget durable et fournisseur non activés. |
+| J08 | Réconciliation locale fictive qualifiée en branche ; persistance et intégration à réaliser. |
+| J09 | Indicateurs en lecture seule qualifiés en branche ; dashboard et alertes à réaliser. |
+| J10 | 20 dossiers fictifs, quota, rollback et restauration testés ; n8n isolé 6 cas PASS ; recette intégrée, bascule et mesures réelles restantes. |
 
 ## Mise à jour du CV et des preuves
 
