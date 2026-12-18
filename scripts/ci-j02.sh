@@ -46,8 +46,9 @@ bash scripts/apply-j04-j05.sh careerops-j02-ci
 PYTHONPATH="$PWD/integration:$PWD" python3 -m unittest discover -s integration_j04 -v
 # J05 now exercises real PDFs in the disposable CI environment.
 sudo apt-get update -qq
-sudo apt-get install -y python3-reportlab fonts-dejavu-core
+sudo apt-get install -y python3-reportlab fonts-dejavu-core python3-psycopg2
 PYTHONPATH="$PWD/integration:$PWD" /usr/bin/python3 -m unittest discover -s integration_j05 -v
 PYTHONPATH="$PWD/integration:$PWD/integration_j05:$PWD" /usr/bin/python3 -m unittest discover -s integration_j10 -v
 bash scripts/ci-j02-encrypted.sh
 bash scripts/scan-images.sh postgres
+
