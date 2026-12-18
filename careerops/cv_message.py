@@ -36,8 +36,14 @@ def make_message(profile,selection,*,employer,title,reference="",keywords=(),ava
     candidates=[f for f in selection.facts if f.section in {"experience","project","skill"}]
     def score(f): return len(wanted & {_normalise(t) for t in f.tags})
     production=[f for f in candidates if f.section=="experience" and f.context=="production"]
-    first=max(production,key=score) if production else None
     ranked=sorted(candidates,key=lambda f:(-score(f),f.section=="skill",profile.facts.index(f)))
+    # Production remains a strong proof for IT roles, but a relevant different
+    # professional experience may lead when the title is development-oriented.
+    target=_normalise(title)
+    dev_target=any(term in target for term in ("développeur","developpeur","developer","front-end","frontend","back-end","backend","full stack","fullstack"))
+    experiences=[f for f in ranked if f.section=="experience"]
+    first=(experiences[0] if dev_target and experiences else
+           max(production,key=score) if production else None)
     if first is None and ranked: first=ranked[0]
     facts=[first] if first is not None else []
     # Prefer complementary evidence rather than repeating a skill list.
