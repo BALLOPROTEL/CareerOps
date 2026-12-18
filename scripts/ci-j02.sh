@@ -44,6 +44,9 @@ test "$(psql -qAt -d careerops -c "SELECT to_regclass('careerops.cv_documents') 
 echo "PASS: grouped 003/004 transaction rollback"
 bash scripts/apply-j04-j05.sh careerops-j02-ci
 PYTHONPATH="$PWD/integration:$PWD" python3 -m unittest discover -s integration_j04 -v
-PYTHONPATH="$PWD/integration:$PWD" python3 -m unittest discover -s integration_j05 -v
+# J05 now exercises real PDFs in the disposable CI environment.
+sudo apt-get update -qq
+sudo apt-get install -y python3-reportlab fonts-dejavu-core
+PYTHONPATH="$PWD/integration:$PWD" /usr/bin/python3 -m unittest discover -s integration_j05 -v
 bash scripts/ci-j02-encrypted.sh
 bash scripts/scan-images.sh postgres
