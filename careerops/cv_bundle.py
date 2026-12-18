@@ -22,7 +22,7 @@ class DraftBundle:
     requires_review: bool=True
     applications_sent: int=0
 
-def compose_draft(repository,offer,*,limit=15):
+def compose_draft(repository,offer,*,limit=18):
     """No quota consumption, network, file write or send. Review before any use.
     Only approved facts/tags can drive the CV; arbitrary offer prose cannot add claims.
     """
