@@ -41,6 +41,22 @@ if [[ -f "$work/careerops.dump" ]]; then
   # or the original credential, including when restoring a newer archive.
   "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'CREATE ROLE careerops_status_reader NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;'
   "${dc[@]}" exec -T postgres pg_restore -U postgres -d careerops --exit-on-error < "$work/careerops.dump"
+  # pg_restore without --create does not restore database-level ACLs.
+  # Recover CONNECT only when the restored wrapper and its grant exist;
+  # old archives keep the placeholder identity disconnected. LOGIN stays off.
+  "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops <<'SQL'
+DO $restore_status_acl$
+BEGIN
+ IF to_regprocedure('careerops.operator_simulation_status()') IS NOT NULL THEN
+   IF NOT has_function_privilege('careerops_status_reader','careerops.operator_simulation_status()','EXECUTE')
+      OR NOT has_schema_privilege('careerops_status_reader','careerops','USAGE') THEN
+     RAISE EXCEPTION 'Missing restored status reader ACL';
+   END IF;
+   GRANT CONNECT ON DATABASE careerops TO careerops_status_reader;
+ END IF;
+END;
+$restore_status_acl$;
+SQL
   versions=$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'SELECT array_agg(version ORDER BY version)::text FROM careerops.schema_migrations')
   [[ "$versions" = "{1}" || "$versions" = "{1,2}" || "$versions" = "{1,2,3}" || "$versions" = "{1,2,3,4}" ]]
   test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_status_reader' AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication AND NOT rolbypassrls AND rolpassword IS NULL")" = 1

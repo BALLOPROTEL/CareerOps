@@ -48,6 +48,7 @@ fi
 # Original synthetic reader has an actual LOGIN; restored identity is inert.
 test "$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_status_reader' AND rolcanlogin AND rolpassword IS NOT NULL")" = 1
 test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_status_reader' AND NOT rolcanlogin AND rolpassword IS NULL")" = 1
+test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT has_database_privilege('careerops_status_reader','careerops','CONNECT');")" = t
 test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SET ROLE careerops_status_reader; SELECT careerops.operator_simulation_status()->>'applications_sent';")" = 0
 if "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'SET ROLE careerops_status_reader; SELECT * FROM careerops.profiles;' >/dev/null 2>&1; then
   echo "Restored status permissions unsafe"; exit 1
