@@ -1,0 +1,35 @@
+# État du projet et cycle de vie du portefeuille
+
+Dernière revue : 18 décembre 2026.
+
+**État vérifié : pilote technique sur VPS, mode simulation, arrêt d'urgence actif.** Aucun envoi réel depuis CareerOps, aucun connecteur réel activé. Cette page ne constitue ni une autorisation de production ni un changement de configuration.
+
+## Référence opérationnelle et travaux en cours
+
+- Infrastructure n8n/PostgreSQL sur VPS, accès privé, sauvegardes chiffrées et copies externes. Schéma métier 004 déployé. Les versions documentaires approuvées sont conservées ; la restauration de la dernière sauvegarde reste à recetter.
+- Baseline déployée : `32a62650af363b12c636d43ba44c45923f3ecce3`. Revue opérateur : readiness OK, arrêt d'urgence actif, zéro envoi. Aucun secret ou détail candidat ici.
+- PR #17 : moteur documentaire V2.2, 5/5 workflows réussis au commit `b6f8f31`. Revue visuelle du portefeuille enrichi restante.
+- PR #18 : parcours PDF/registre en simulation, 4/4 workflows réussis au commit `3735c47`. Les transports Google sont factices ; workflows n8n et connecteurs réels non certifiés.
+- PR #14 et #16 : adaptateurs navigateur et secours, tests synthétiques verts ; qualification restante. Aucune soumission externe.
+- J08–J10 : suivi recruteurs, observabilité et recette de mise en service restent à réaliser.
+
+## Mise à jour du CV et des preuves
+
+Le statut d'un projet est une donnée évolutive, distincte de ses réalisations techniques historiques. À chaque fusion significative, recette, publication de release, changement de mode ou rollback :
+
+1. Vérifier la révision Git, la CI, les preuves de recette et, si pertinent, les journaux opérateur. Distinguer une branche en revue, une fonctionnalité déployée et une fonctionnalité opérationnelle.
+2. Actualiser cette page, le README et la feuille de route si nécessaire. Une CI verte seule ne prouve pas une mise en production.
+3. Vérifier les faits documentaires du portefeuille privé susceptibles d'être devenus obsolètes, notamment le statut CareerOps et les technologies/résultats nouvellement démontrés. Préparer une nouvelle version documentaire avec références exactes et revue du propriétaire ; conserver les versions précédentes et les exclusions. Ne pas modifier automatiquement les faits approuvés.
+4. Après approbation, régénérer les CV concernés et vérifier la fidélité, la pertinence et le rendu. Ne jamais mettre les données candidat ou les documents générés dans Git.
+
+## Vocabulaire de maturité
+
+| Étape | Formulation CV possible | Condition nécessaire |
+|---|---|---|
+| Développement | Projet en développement | Fonctionnalités démontrables, pas de déploiement attesté |
+| Pilote technique | Plateforme déployée sur VPS, en simulation | Infrastructure et recette de simulation attestées ; aucun envoi réel |
+| Pilote réel limité | Plateforme en phase pilote | Autorisation explicite, contrôles J10 et premières opérations réelles vérifiées |
+| Mise en service | Plateforme opérationnelle | Recette finale, bascule autorisée, preuves de fonctionnement et suivi |
+| Version stable | Plateforme opérationnelle, version stable | Release qualifiée, métriques observées et procédure de rollback vérifiée |
+
+En cas d'arrêt ou rollback, revoir le statut avant toute nouvelle candidature ; ne pas déduire la production d'une date, d'une release ou d'un pourcentage d'avancement. Les objectifs de volume et d'automatisation ne deviennent des résultats CV qu'après mesure et validation.
