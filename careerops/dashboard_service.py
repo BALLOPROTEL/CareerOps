@@ -5,7 +5,7 @@ operator operations. This service cannot create roles, modify controls or send.
 """
 import argparse
 from http.server import HTTPServer
-from ipaddress import ip_address, ip_network
+from ipaddress import ip_address
 import os
 from pathlib import Path
 import stat
@@ -15,29 +15,68 @@ from careerops.status_repository import make_read_only_scope, STATUS_ROLE
 
 DB_HOST = "careerops-postgres.internal"
 PORT = 8765
-PRIVATE_RANGES = tuple(ip_network(value) for value in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+# Fixed systemd credential directory. No CLI/env-controlled file path.
+CREDENTIAL_DIRECTORY = Path("/run/credentials/careerops-dashboard.service")
+DB_SECRET_NAME = "postgres-password"
+DASHBOARD_SECRET_NAME = "operator-password"
+CA_NAME = "postgres-ca.pem"
 
 
-def read_secret(path):
-    """Read a regular, non-shared service credential without following links."""
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as stream:
-        info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
-            raise ValueError("Private credential file required")
-        if info.st_uid not in (os.geteuid(), 0):
-            raise ValueError("Unexpected credential owner")
-        raw = stream.read(130)
+def private_ipv4(addr):
+    """Only RFC 1918 ranges, not arbitrary is_private addresses."""
+    if addr.version != 4:
+        return False
+    first, second, *_ = addr.packed
+    return first == 10 or (first == 172 and 16 <= second <= 31) or (first == 192 and second == 168)
+
+
+def credential_directory_fd():
+    fd = os.open(CREDENTIAL_DIRECTORY, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    info = os.fstat(fd)
+    if info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022:
+        os.close(fd)
+        raise ValueError("Trusted credential directory required")
+    return fd
+
+
+def read_secret(name):
+    """Read only one of the two known credentials using a directory descriptor."""
+    if name not in (DB_SECRET_NAME, DASHBOARD_SECRET_NAME):
+        raise ValueError("Unknown credential name")
+    directory = credential_directory_fd()
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+                raise ValueError("Private credential file required")
+            if info.st_uid not in (os.geteuid(), 0):
+                raise ValueError("Unexpected credential owner")
+            raw = stream.read(130)
+    finally:
+        os.close(directory)
     value = raw.decode("ascii").removesuffix("\n")
     if not 32 <= len(value) <= 128 or not all(c.isalnum() or c in "-_" for c in value):
         raise ValueError("Invalid service credential")
     return value
 
 
+def trusted_ca_path():
+    directory = credential_directory_fd()
+    try:
+        info = os.stat(CA_NAME, dir_fd=directory, follow_symlinks=False)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022:
+            raise ValueError("Trusted CA credential required")
+    finally:
+        os.close(directory)
+    # Managed credential mount is read-only for the service; libpq opens CA.
+    return CREDENTIAL_DIRECTORY / CA_NAME
+
+
 def connection_factory(address, ca_file, password, *, connector=None):
     """Server identity pinned to the DNS SAN; connect only to a private IPv4."""
     addr = ip_address(address)
-    if addr.version != 4 or not any(addr in network for network in PRIVATE_RANGES):
+    if not private_ipv4(addr):
         raise ValueError("Private PostgreSQL IPv4 required")
     ca = Path(ca_file)
     if not ca.is_absolute() or not ca.is_file():
@@ -73,17 +112,14 @@ def build_server(repository_scope, dashboard_secret, *, port=PORT):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db-address", required=True, help="Private PostgreSQL IPv4")
-    parser.add_argument("--ca-file", required=True, type=Path)
-    parser.add_argument("--db-secret-file", required=True, type=Path)
-    parser.add_argument("--dashboard-secret-file", required=True, type=Path)
     args = parser.parse_args()
     if os.geteuid() == 0:
         raise SystemExit("Run the dashboard as a dedicated non-root service user")
-    db_secret = read_secret(args.db_secret_file)
-    dashboard_secret = read_secret(args.dashboard_secret_file)
+    db_secret = read_secret(DB_SECRET_NAME)
+    dashboard_secret = read_secret(DASHBOARD_SECRET_NAME)
     if db_secret == dashboard_secret:
         raise SystemExit("Separate service credentials required")
-    connect = connection_factory(args.db_address, args.ca_file, db_secret)
+    connect = connection_factory(args.db_address, trusted_ca_path(), db_secret)
     scope = make_read_only_scope(connect)
     # Verify a real TLS/role handshake before publishing even loopback.
     with scope() as repository:

@@ -3,8 +3,10 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import MagicMock
-from careerops.dashboard_service import connection_factory, read_secret, build_server, DB_HOST, STATUS_ROLE
+from unittest.mock import MagicMock, patch
+from ipaddress import ip_address
+from careerops.dashboard_service import (connection_factory, read_secret, build_server, DB_HOST,
+    STATUS_ROLE, DB_SECRET_NAME, DASHBOARD_SECRET_NAME, CA_NAME, trusted_ca_path, private_ipv4)
 
 SECRET = "fixture_" + "x" * 40
 
@@ -39,18 +41,49 @@ class ServiceTests(unittest.TestCase):
                 connection_factory("172.18.0.2", ca.with_name("missing"), SECRET, connector=MagicMock())
 
     def test_secret_permissions_and_symlinks(self):
-        with TemporaryDirectory() as work:
-            p = Path(work) / "secret"
+        with TemporaryDirectory() as work, patch(
+                "careerops.dashboard_service.CREDENTIAL_DIRECTORY", Path(work)):
+            p = Path(work) / DB_SECRET_NAME
             p.write_text(SECRET + "\n")
             p.chmod(0o600)
-            self.assertEqual(read_secret(p), SECRET)
-            link = Path(work) / "link"
+            self.assertEqual(read_secret(DB_SECRET_NAME), SECRET)
+            link = Path(work) / DASHBOARD_SECRET_NAME
             link.symlink_to(p)
             with self.assertRaises(OSError):
-                read_secret(link)
+                read_secret(DASHBOARD_SECRET_NAME)
             p.chmod(0o644)
             with self.assertRaises(ValueError):
-                read_secret(p)
+                read_secret(DB_SECRET_NAME)
+            for name in ("../../etc/shadow", "/etc/passwd", "unknown", CA_NAME):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    read_secret(name)
+            Path(work).chmod(0o777)
+            with self.assertRaises(ValueError):
+                read_secret(DB_SECRET_NAME)
+
+    def test_ca_fixed_name_and_no_symlink(self):
+        with TemporaryDirectory() as work, patch(
+                "careerops.dashboard_service.CREDENTIAL_DIRECTORY", Path(work)):
+            ca = Path(work) / CA_NAME
+            ca.write_text("synthetic")
+            ca.chmod(0o400)
+            self.assertEqual(trusted_ca_path(), ca)
+            ca.chmod(0o666)
+            with self.assertRaises(ValueError):
+                trusted_ca_path()
+            ca.unlink()
+            ca.symlink_to("/etc/passwd")
+            with self.assertRaises(ValueError):
+                trusted_ca_path()
+
+    def test_rfc1918_boundaries(self):
+        for address in ("10.0.0.1", "10.255.255.254", "172.16.0.1",
+                        "172.31.255.254", "192.168.0.1", "192.168.255.254"):
+            self.assertTrue(private_ipv4(ip_address(address)), address)
+        for address in ("9.255.255.255", "11.0.0.0", "172.15.255.255",
+                        "172.32.0.0", "192.167.255.255", "192.169.0.0",
+                        "192.0.2.1", "127.0.0.1", "fc00::1"):
+            self.assertFalse(private_ipv4(ip_address(address)), address)
 
     def test_server_is_loopback_only(self):
         with build_server(lambda: nullcontext(None), SECRET, port=0) as server:
