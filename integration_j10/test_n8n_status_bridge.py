@@ -4,7 +4,6 @@ The HTTP server and all generated credentials/workflows are temporary fixtures.
 The API has no write route, and the n8n container receives no DB credential or
 Docker socket. This is not a deployment recipe.
 """
-from contextlib import nullcontext
 from http.server import HTTPServer
 from ipaddress import ip_address
 import json
@@ -20,15 +19,9 @@ from uuid import uuid4
 
 from test_postgres import db, quote, controls, ingest, prepare, reserve
 from careerops.status_http import make_status_handler
+from careerops.status_repository import make_read_only_scope, STATUS_ROLE
 
 T = "00000000-0000-4000-8000-000000000011"
-
-
-class StatusRepo:
-    def simulation_status(self):
-        # The existing integration helper uses the isolated CI PostgreSQL
-        # project and SET ROLE careerops_runtime, never a VPS connection.
-        return json.loads(db(f"SELECT careerops.simulation_status('{T}')", runtime=True))
 
 
 def docker(*args, timeout=180, check=True):
@@ -47,6 +40,79 @@ class N8nStatusBridgeTests(unittest.TestCase):
         self.assertEqual(db(f"SELECT careerops.put_profile('{T}',{quote(payload)}::jsonb)", runtime=True), "1")
         db(f"SELECT careerops.approve_profile('{T}',1)")
         self.addCleanup(controls, T, True, 1)
+        # Actual dedicated LOGIN, not SET ROLE on a privileged connection.
+        # All SQL, role, wrapper and password are ephemeral CI fixtures.
+        import psycopg2
+        password = secrets.token_urlsafe(32)
+        setup_sql = f"""
+BEGIN;
+SET LOCAL password_encryption = 'scram-sha-256';
+CREATE ROLE {STATUS_ROLE} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB
+ NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '{password}';
+GRANT CONNECT ON DATABASE careerops TO {STATUS_ROLE};
+SET ROLE careerops_owner;
+CREATE FUNCTION careerops.operator_simulation_status() RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,careerops AS $
+ SELECT careerops.simulation_status('{T}'::uuid)
+$;
+REVOKE ALL ON FUNCTION careerops.operator_simulation_status() FROM PUBLIC;
+GRANT USAGE ON SCHEMA careerops TO {STATUS_ROLE};
+GRANT EXECUTE ON FUNCTION careerops.operator_simulation_status() TO {STATUS_ROLE};
+RESET ROLE;
+COMMIT;
+"""
+        setup = subprocess.run(
+            ["docker", "compose", "-p", "careerops-j02-ci", "exec", "-T",
+             "postgres", "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
+             "-U", "postgres", "-d", "careerops"],
+            input=setup_sql, capture_output=True, text=True, timeout=60)
+        self.assertEqual(setup.returncode, 0, "Dedicated reader provisioning failed")
+        # Remove fixture grants/function/role before the existing encrypted
+        # restoration test; its schema-004 backup must remain unchanged.
+        def remove_status_fixture():
+            db("DROP FUNCTION careerops.operator_simulation_status(); "
+               f"DROP OWNED BY {STATUS_ROLE}; DROP ROLE {STATUS_ROLE};")
+
+        self.addCleanup(remove_status_fixture)
+        postgres = docker("compose", "-p", "careerops-j02-ci", "ps", "-q", "postgres").stdout.strip()
+        info = json.loads(docker("inspect", postgres).stdout)[0]
+        network_info = info["NetworkSettings"]["Networks"]["careerops-j02-ci_database"]
+        host = network_info["IPAddress"]
+        self.assertTrue(ip_address(host).is_private)
+        self.assertTrue(json.loads(docker("network", "inspect",
+                                     "careerops-j02-ci_database").stdout)[0]["Internal"])
+
+        def connect():
+            # No port published. Plaintext is limited to disposable CI data;
+            # real deployment must use verified TLS and managed secrets.
+            return psycopg2.connect(host=host, dbname="careerops", user=STATUS_ROLE,
+                                    password=password, connect_timeout=5, sslmode="disable")
+
+        scope = make_read_only_scope(connect)
+        with scope() as repository:
+            self.assertTrue(repository.simulation_status()["emergency_stop"])
+
+        # Test each denial with real dedicated LOGIN, without read-only mode:
+        # privileges must independently deny access (not only transaction mode).
+        for statement in (
+            "SELECT * FROM careerops.profiles",
+            f"SELECT careerops.simulation_status('{T}'::uuid)",
+            f"SELECT careerops.approved_profile('{T}'::uuid)",
+            f"SELECT careerops.set_controls('{T}'::uuid,false,10)",
+            f"SELECT careerops.reserve_simulation('{T}'::uuid,1::bigint,'{T}'::uuid)",
+            "SET ROLE careerops_runtime",
+            "CREATE TABLE careerops.unauthorized(id integer)",
+        ):
+            connection = connect()
+            try:
+                with connection.cursor() as cursor:
+                    with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                        cursor.execute(statement)
+            finally:
+                connection.rollback()
+                connection.close()
+        print("PASS: dedicated SQL identity, tenant-bound status and denied writes/private reads",
+              flush=True)
         image = next(line.strip().split()[1] for line in Path("compose.yaml").read_text().splitlines()
                      if line.strip().startswith("image: docker.n8n.io/n8nio/n8n:"))
         digest = image.rsplit("@sha256:", 1)[-1]
@@ -63,7 +129,7 @@ class N8nStatusBridgeTests(unittest.TestCase):
 
         token = secrets.token_urlsafe(32)
         responses = []
-        handler = make_status_handler(lambda: nullcontext(StatusRepo()), token)
+        handler = make_status_handler(scope, token)
 
         class ObservedHandler(handler):
             def _json(self, code, payload):
@@ -146,4 +212,6 @@ class N8nStatusBridgeTests(unittest.TestCase):
         run_case("quota", token, 200, False)
         self.assertEqual(reservations(), 1)
         controls(T, True, 1)
-        self.assertEqual(StatusRepo().simulation_status()["applications_sent"], 0)
+        with scope() as repository:
+            self.assertEqual(repository.simulation_status()["applications_sent"], 0)
+
