@@ -7,7 +7,7 @@ Docker socket. This is not a deployment recipe.
 from base64 import b64encode
 from http.client import HTTPConnection
 from http.server import HTTPServer
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 import json
 import os
 from pathlib import Path
@@ -16,12 +16,13 @@ import secrets
 import subprocess
 from tempfile import TemporaryDirectory
 from threading import Thread
+from time import sleep
 import unittest
 from uuid import uuid4
 
 from test_postgres import db, quote, controls, ingest, prepare, reserve
 from careerops.status_http import make_status_handler
-from careerops.dashboard_web import make_dashboard_handler
+from careerops.dashboard_service import connection_factory, DB_HOST, build_server
 from careerops.status_repository import make_read_only_scope, STATUS_ROLE
 
 T = "00000000-0000-4000-8000-000000000011"
@@ -47,37 +48,25 @@ class N8nStatusBridgeTests(unittest.TestCase):
         # All SQL, role, wrapper and password are ephemeral CI fixtures.
         import psycopg2
         password = secrets.token_urlsafe(32)
-        setup_sql = f"""
-BEGIN;
-SET LOCAL password_encryption = 'scram-sha-256';
-CREATE ROLE {STATUS_ROLE} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB
- NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '{password}';
-GRANT CONNECT ON DATABASE careerops TO {STATUS_ROLE};
-SET ROLE careerops_owner;
-CREATE FUNCTION careerops.operator_simulation_status() RETURNS jsonb
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,careerops AS $status$
- SELECT careerops.simulation_status('{T}'::uuid)
-$status$;
-REVOKE ALL ON FUNCTION careerops.operator_simulation_status() FROM PUBLIC;
-GRANT USAGE ON SCHEMA careerops TO {STATUS_ROLE};
-GRANT EXECUTE ON FUNCTION careerops.operator_simulation_status() TO {STATUS_ROLE};
-RESET ROLE;
-COMMIT;
-"""
-        setup = subprocess.run(
-            ["docker", "compose", "-p", "careerops-j02-ci", "exec", "-T",
-             "postgres", "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
-             "-U", "postgres", "-d", "careerops"],
-            input=setup_sql, capture_output=True, text=True, timeout=60)
+        psql = ["docker", "compose", "-p", "careerops-j02-ci", "exec", "-T",
+                 "postgres", "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
+                 "-U", "postgres", "-d", "careerops"]
+        # Provision the same SQL as the future operator, with NOLOGIN.
+        setup = subprocess.run([*psql, "-v", f"status_tenant={T}"],
+            input=Path("scripts/provision-status-reader.sql").read_text(),
+            capture_output=True, text=True, timeout=60)
         self.assertEqual(setup.returncode, 0, "Dedicated reader provisioning failed: " +
-                         setup.stderr.replace(password, "[redacted]")[:1000])
-        # Remove fixture grants/function/role before the existing encrypted
-        # restoration test; its schema-004 backup must remain unchanged.
-        def remove_status_fixture():
-            db("DROP FUNCTION careerops.operator_simulation_status(); "
-               f"DROP OWNED BY {STATUS_ROLE}; DROP ROLE {STATUS_ROLE};")
-
-        self.addCleanup(remove_status_fixture)
+                         setup.stderr[:1000])
+        self.assertEqual(db(f"SELECT count(*) FROM pg_authid WHERE rolname='{STATUS_ROLE}' "
+                            "AND NOT rolcanlogin AND rolpassword IS NULL"), "1")
+        # Only the disposable CI cluster may enable this synthetic login.
+        # Keep the fixture until encrypted backup/restore verifies that ACLs
+        # survive but the login and password do not.
+        setup = subprocess.run(psql,
+            input=f"BEGIN; SET LOCAL password_encryption='scram-sha-256'; "
+                  f"ALTER ROLE {STATUS_ROLE} LOGIN PASSWORD '{password}'; COMMIT;",
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(setup.returncode, 0, "CI reader login provisioning failed")
         postgres = docker("compose", "-p", "careerops-j02-ci", "ps", "-q", "postgres").stdout.strip()
         info = json.loads(docker("inspect", postgres).stdout)[0]
         network_info = info["NetworkSettings"]["Networks"]["careerops-j02-ci_database"]
@@ -86,11 +75,79 @@ COMMIT;
         self.assertTrue(json.loads(docker("network", "inspect",
                                      "careerops-j02-ci_database").stdout)[0]["Internal"])
 
-        def connect():
-            # No port published. Plaintext is limited to disposable CI data;
-            # real deployment must use verified TLS and managed secrets.
-            return psycopg2.connect(host=host, dbname="careerops", user=STATUS_ROLE,
-                                    password=password, connect_timeout=5, sslmode="disable")
+        # Generate a disposable CA and a server certificate for the exact
+        # service hostname. Neither key leaves this synthetic CI environment.
+        work = TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        root = Path(work.name)
+        ca, ca_key = root / "ca.crt", root / "ca.key"
+        cert, key, csr = root / "server.crt", root / "server.key", root / "server.csr"
+        ext = root / "server.ext"
+        ext.write_text(f"subjectAltName=DNS:{DB_HOST}\nbasicConstraints=CA:FALSE\n"
+                       "extendedKeyUsage=serverAuth\n")
+        def openssl(*args):
+            subprocess.run(["openssl", *map(str, args)], check=True,
+                           capture_output=True, timeout=30)
+        openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                "-subj", "/CN=CareerOps-CI-CA", "-keyout", ca_key, "-out", ca,
+                "-addext", "basicConstraints=critical,CA:TRUE")
+        openssl("req", "-new", "-newkey", "rsa:2048", "-nodes",
+                "-subj", f"/CN={DB_HOST}", "-keyout", key, "-out", csr)
+        openssl("x509", "-req", "-in", csr, "-CA", ca, "-CAkey", ca_key,
+                "-CAcreateserial", "-days", "1", "-extfile", ext, "-out", cert)
+        for source in (cert, key):
+            docker("compose", "-p", "careerops-j02-ci", "cp", str(source),
+                   "postgres:/tmp/careerops-ci-" + source.name)
+        docker("compose", "-p", "careerops-j02-ci", "exec", "-T", "-u", "root",
+               "postgres", "chown", "postgres:postgres",
+               "/tmp/careerops-ci-server.crt", "/tmp/careerops-ci-server.key")
+        docker("compose", "-p", "careerops-j02-ci", "exec", "-T", "-u", "root",
+               "postgres", "chmod", "600",
+               "/tmp/careerops-ci-server.crt", "/tmp/careerops-ci-server.key")
+        # Restrict the dedicated CI role to TLS and the business DB. Other
+        # existing CI identities keep their rules. No production config touched.
+        network = json.loads(docker("network", "inspect",
+                                    "careerops-j02-ci_database").stdout)[0]
+        subnet = next(ip_network(c["Subnet"]) for c in network["IPAM"]["Config"]
+                      if c.get("Subnet") and ip_network(c["Subnet"]).version == 4)
+        self.assertTrue(subnet.is_private and ip_address(host) in subnet)
+        rules = (f"local all {STATUS_ROLE} reject\n"
+                 f"hostssl careerops {STATUS_ROLE} {subnet} scram-sha-256\n"
+                 f"host all {STATUS_ROLE} 0.0.0.0/0 reject\n"
+                 f"host all {STATUS_ROLE} ::/0 reject\n")
+        subprocess.run(["docker", "compose", "-p", "careerops-j02-ci", "exec", "-T",
+                        "-u", "postgres", "postgres", "sh", "-ec",
+                        'umask 077; { cat; cat "$PGDATA/pg_hba.conf"; } > "$PGDATA/pg_hba.conf.ci"; '
+                        'mv "$PGDATA/pg_hba.conf.ci" "$PGDATA/pg_hba.conf"'],
+                       input=rules, text=True, capture_output=True, check=True, timeout=30)
+        db("ALTER SYSTEM SET ssl_cert_file = '/tmp/careerops-ci-server.crt'")
+        db("ALTER SYSTEM SET ssl_key_file = '/tmp/careerops-ci-server.key'")
+        db("ALTER SYSTEM SET ssl = on")
+        db("SELECT pg_reload_conf()")
+        connect = connection_factory(host, ca, password)
+        for attempt in range(10):
+            try:
+                connection = connect()
+                break
+            except psycopg2.OperationalError:
+                if attempt == 9:
+                    self.fail("Verified PostgreSQL TLS did not become ready")
+                sleep(1)
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()")
+                self.assertEqual(cursor.fetchone(), (True,))
+        finally:
+            connection.close()
+        # Independently reject plaintext, an incorrect server name and other DBs.
+        tls_args = dict(host=DB_HOST, hostaddr=host, dbname="careerops",
+                        user=STATUS_ROLE, password=password, connect_timeout=5,
+                        sslmode="verify-full", sslrootcert=str(ca), gssencmode="disable")
+        for override in ({"sslmode": "disable"}, {"host": "wrong.internal"},
+                         {"dbname": "postgres"}, {"dbname": "n8n"}):
+            with self.assertRaises(psycopg2.OperationalError):
+                psycopg2.connect(**{**tls_args, **override})
+        print("PASS: verified PostgreSQL TLS, wrong host/plaintext/other DB denied", flush=True)
 
         scope = make_read_only_scope(connect)
         with scope() as repository:
@@ -107,7 +164,7 @@ COMMIT;
             "SET ROLE careerops_runtime",
             "CREATE TABLE careerops.unauthorized(id integer)",
         ):
-            connection = connect()
+            connection = psycopg2.connect(**tls_args, options="-c default_transaction_read_only=off")
             try:
                 with connection.cursor() as cursor:
                     with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
@@ -205,8 +262,7 @@ COMMIT;
         # Independent private browser handler, same restricted DB identity,
         # different ephemeral authentication secret, loopback only.
         dashboard_password = secrets.token_urlsafe(32)
-        dashboard_server = HTTPServer(("127.0.0.1", 0),
-                                      make_dashboard_handler(scope, dashboard_password))
+        dashboard_server = build_server(scope, dashboard_password, port=0)
         dashboard_thread = Thread(target=dashboard_server.serve_forever, daemon=True)
         dashboard_thread.start()
         self.addCleanup(dashboard_server.server_close)
@@ -248,5 +304,6 @@ COMMIT;
         controls(T, True, 1)
         with scope() as repository:
             self.assertEqual(repository.simulation_status()["applications_sent"], 0)
+
 
 

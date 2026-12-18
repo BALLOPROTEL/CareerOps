@@ -45,5 +45,15 @@ test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres 
 if "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'SET ROLE careerops_runtime; SELECT * FROM careerops.profiles;' >/dev/null 2>&1; then
   echo "Restored permissions unsafe"; exit 1
 fi
+# Original synthetic reader has an actual LOGIN; restored identity is inert.
+test "$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_status_reader' AND rolcanlogin AND rolpassword IS NOT NULL")" = 1
+test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_status_reader' AND NOT rolcanlogin AND rolpassword IS NULL")" = 1
+test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT has_database_privilege('careerops_status_reader','careerops','CONNECT');")" = t
+test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SET ROLE careerops_status_reader; SELECT careerops.operator_simulation_status()->>'applications_sent';")" = 0
+if "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'SET ROLE careerops_status_reader; SELECT * FROM careerops.profiles;' >/dev/null 2>&1; then
+  echo "Restored status permissions unsafe"; exit 1
+fi
+echo "PASS: tenant status ACL restored, reader disabled and no credential restored"
 curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:5678/healthz/readiness
 echo "PASS: encrypted dual database restore, all business rows, n8n fixture, settings, privileges and original readiness"
+
