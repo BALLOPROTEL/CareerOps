@@ -55,15 +55,80 @@ def select_facts(facts,keywords,*,limit=14):
     wanted={_normalise(k) for k in keywords}
     approved=[f for f in facts if f.approved]
     def tags(f): return {_normalise(t) for t in f.tags}
-    ranked=sorted(approved,key=lambda f:(-len(tags(f)&wanted),SECTIONS.index(f.section),f.id))
+    # Keep relevance deterministic, with reviewed source order as the tie-break.
+    ranked=sorted(approved,key=lambda f:(-len(tags(f)&wanted),SECTIONS.index(f.section),facts.index(f)))
     # Preserve education and experience if available, regardless of keyword overlap.
     selected=[]
     for section in ("experience","education"):
         if len(selected)>=limit: break
         item=next((f for f in ranked if f.section==section),None)
         if item: selected.append(item)
+    # For a full CV, reserve space for career breadth before keyword ranking.
+    # A shared, explicit employer prefix is used only when present in the source.
+    from careerops.cv_editorial import employer_key, role_parts
+    def employer(f):
+        return employer_key(f)
+    def add(f):
+        if len(selected)<limit and f not in selected:
+            selected.append(f)
+    if limit>=7:
+        language=next((f for f in approved if f.section=="language"),None)
+        if language is not None: add(language)
+    if limit>=12:
+        seen={employer(f) for f in selected if f.section=="experience"}
+        for f in ranked:
+            if f.section=="experience" and employer(f) not in seen and len(seen)<3:
+                add(f)
+                seen.add(employer(f))
+        # Preserve the explicit role anchor of every selected employer, where
+        # unique; a relevant task alone must not replace the candidate's title.
+        for key in tuple(dict.fromkeys(employer(f) for f in selected if f.section=="experience")):
+            anchors=[f for f in approved if f.section=="experience" and employer(f)==key and role_parts(f) is not None]
+            if len(anchors)==1: add(anchors[0])
+        for f in [f for f in approved if f.section=="education"][:4]:
+            add(f)
+        # A fuller CV prioritizes concrete professional evidence and skill
+        # domains before filling remaining space with repeated project facts.
+        if limit>=16:
+            current_groups={employer(a) for a in selected if a.section=="experience"
+                            and a.context=="production" and role_parts(a) is not None
+                            and role_parts(a)[2].casefold().startswith("depuis ")}
+            for item in ranked:
+                if item.section=="experience" and employer(item) in current_groups and tags(item)&wanted:
+                    if sum(a.section=="experience" and employer(a)==employer(item) for a in selected)<3:
+                        add(item)
+        skill=next((f for f in ranked if f.section=="skill"),None)
+        if skill is not None: add(skill)
+        if limit>=16:
+            for item in ranked:
+                if item.section!="skill" or item in selected or not tags(item)&wanted: continue
+                if sum(a.section=="skill" for a in selected)>=3: break
+                add(item)
+        # Preserve up to two distinct relevant projects before extra detail.
+        project_keys=set()
+        for item in ranked:
+            if item.section!="project" or employer(item) in project_keys: continue
+            if project_keys and not tags(item)&wanted: continue
+            if len(project_keys)>=2: break
+            add(item)
+            if item in selected: project_keys.add(employer(item))
+        if limit>=16:
+            # A selected project can carry explicit leadership evidence. Do not
+            # infer a leadership role from the repository or from keyword hits.
+            for item in ranked:
+                if item.section=="project" and employer(item) in project_keys and re.match(
+                    r"(?i)^(?:lead dev|lead developer|tech lead|chef de projet|responsable technique)\b",
+                    item.text.partition(" — ")[2]):
+                    add(item)
+            extra=next((f for f in ranked if f.section in {"certification","training"} and tags(f)&wanted),None)
+            if extra is not None: add(extra)
     for f in ranked:
         if len(selected)>=limit: break
-        if f not in selected: selected.append(f)
+        if limit>=12 and f.section=="experience" and f not in selected:
+            anchors=[a for a in approved if a.section=="experience" and employer(a)==employer(f) and role_parts(a) is not None]
+            if len(anchors)==1 and anchors[0] not in selected:
+                if len(selected)+2>limit and anchors[0]!=f: continue
+                add(anchors[0])
+        add(f)
     matched=set().union(*(tags(f) for f in selected))
     return CVSelection(tuple(selected),tuple(sorted(wanted-matched)))

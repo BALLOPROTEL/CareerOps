@@ -22,7 +22,7 @@ class DraftBundle:
     requires_review: bool=True
     applications_sent: int=0
 
-def compose_draft(repository,offer,*,limit=9):
+def compose_draft(repository,offer,*,limit=18):
     """No quota consumption, network, file write or send. Review before any use.
     Only approved facts/tags can drive the CV; arbitrary offer prose cannot add claims.
     """
@@ -38,7 +38,9 @@ def compose_draft(repository,offer,*,limit=9):
     tags={tag for f in profile.facts if f.approved for tag in f.tags}
     keywords=tuple(sorted(t for t in tags if re.search(r"(?<!\w)"+re.escape(_normalise(t))+r"(?!\w)",text)))[:100]
     selection=profile.select(keywords,limit=limit)
-    pdf=render_cv(profile,selection,target_title=offer.title)
+    pdf=render_cv(profile,selection,target_title=offer.title,keywords=keywords,
+                  availability=qualified["data"]["availability"],
+                  contract_types=qualified["data"].get("contract_types",()))
     message=make_message(profile,selection,employer=offer.employer,title=offer.title,reference=offer.reference,keywords=keywords,availability=qualified["data"]["availability"])
     return DraftBundle(profile.version,qualified["version"],tuple(f.id for f in selection.facts),selection.unmatched_keywords,pdf,message,sha256(pdf).hexdigest(),sha256((message.subject+"\n"+message.body).encode()).hexdigest())
 
