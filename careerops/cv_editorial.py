@@ -40,7 +40,7 @@ def intro_text(selection,keywords):
     wanted={_normalise(k) for k in keywords}
     if not wanted: return ""
     parts=[]
-    for context,label in (("production","Expérience en production IT"),("project","Réalisations en projet"),("other","Autres compétences")):
+    for context,label in (("production","Mon expérience en production IT mobilise"),("project","Mes projets techniques mobilisent"),("other","Mon parcours couvre également")):
         found={}
         for fact in selection.facts:
             if fact.context!=context or fact.section not in {"experience","project","skill"}: continue
@@ -50,7 +50,7 @@ def intro_text(selection,keywords):
                     found.setdefault(norm,display_text(tag,context))
         if found:
             values=list(found.values())[:3]
-            parts.append(label+" : "+", ".join(values)+".")
+            parts.append(label+" "+", ".join(values[:-1])+(" et " if len(values)>1 else "")+values[-1]+"." if len(values)>1 else label+" "+values[0]+".")
         if len(parts)==2: break
     return " ".join(parts)
 
