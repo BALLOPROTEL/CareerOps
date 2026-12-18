@@ -35,24 +35,86 @@ def relevance(fact,keywords):
     wanted={_normalise(k) for k in keywords}
     return len(wanted & {_normalise(t) for t in fact.tags})
 
-def intro_text(selection,keywords):
-    """Short context-specific summary sourced only from selected approved tags."""
+def skill_text(text,context):
+    """Expand bare operational nouns in comma-separated skills, not mission prose."""
+    text=display_text(text,context)
+    if context!="production": return text
+    aliases={"incidents":"traitements d’incidents","incident":"traitement d’incidents",
+             "batch":"supervision batch","change":"gestion du change"}
+    # Exact tokens only; preserve existing descriptions and punctuation.
+    return ", ".join(aliases.get(part.strip().rstrip(".").casefold(),part.strip().rstrip("."))+
+                     ("." if part.strip().endswith(".") else "") for part in text.split(","))
+
+def _join(values):
+    return ", ".join(values[:-1])+" et "+values[-1] if len(values)>1 else values[0] if values else ""
+
+def _activities(selection,context,wanted):
+    labels={"incidents":"le traitement d’incidents","incident":"le traitement d’incidents",
+            "batch":"la supervision batch","supervision":"la supervision",
+            "autosys":"l’ordonnancement AutoSys","changements":"la gestion du change",
+            "change":"la gestion du change","déploiement":"les déploiements applicatifs",
+            "déploiements":"les déploiements applicatifs","automatisation":"l’automatisation",
+            "scripting":"le scripting","openshift":"OpenShift","iac":"l’Infrastructure as Code",
+            "ci/cd":"les pipelines CI/CD"}
+    found={}
+    for fact in selection.facts:
+        if fact.context!=context or fact.section not in {"experience","project","skill"}: continue
+        for tag in fact.tags:
+            norm=_normalise(tag)
+            if norm in wanted and norm not in {"production","production it","projet","devops","qualité","informatique"}:
+                label=labels.get(norm,display_text(tag,context))
+                found.setdefault(label.casefold(),label)
+    values=list(found.values())
+    if "l’ordonnancement autosys" in found and "la supervision batch" in found:
+        values=[x for x in values if x!="la supervision"]
+    return values[:3]
+
+def intro_text(selection,keywords,*,availability=None,contract_types=()):
+    """Fact-grounded narrative, with separate current role, studies and projects.
+    Every personal claim comes from selected approved evidence, not the advert.
+    """
+    from datetime import date
     wanted={_normalise(k) for k in keywords}
     if not wanted: return ""
-    parts=[]
-    for context,label in (("production","Mon expérience en production IT mobilise"),("project","Mes projets techniques mobilisent"),("other","Mon parcours couvre également")):
-        found={}
-        for fact in selection.facts:
-            if fact.context!=context or fact.section not in {"experience","project","skill"}: continue
-            for tag in fact.tags:
-                norm=_normalise(tag)
-                if norm in wanted and norm not in {"production","production it","projet","devops"}:
-                    found.setdefault(norm,display_text(tag,context))
-        if found:
-            values=list(found.values())[:3]
-            parts.append(label+" "+", ".join(values[:-1])+(" et " if len(values)>1 else "")+values[-1]+"." if len(values)>1 else label+" "+values[0]+".")
-        if len(parts)==2: break
-    return " ".join(parts)
+    facts=[f for f in selection.facts if f.approved]
+    current=[]
+    for f in facts:
+        parts=role_parts(f)
+        if f.context=="production" and parts and parts[2].casefold().startswith("depuis "):
+            current.append(parts)
+    edu=None
+    for f in facts:
+        if f.section!="education" or "(en cours)" not in f.text: continue
+        school,sep,degree=f.text.partition(" — ")[2].partition(" : ")
+        if sep:
+            # Remove only the status already conveyed by "je prépare".
+            edu=(school.strip(),degree.replace(" (en cours)","").rstrip("."))
+            break
+    sentences=[]
+    if len(current)==1:
+        employer,role,_,_=current[0]
+        if edu:
+            school,degree=edu
+            short=degree.split(", titre RNCP",1)[0]
+            sentences.append(f"{role} chez {employer}, je prépare actuellement un {short} ({school})." if short.startswith(("Mastère","Master","Bachelor")) else f"{role} chez {employer}, je poursuis une formation : {short} ({school}).")
+        else:
+            sentences.append(f"Actuellement {role[0].lower()+role[1:]} chez {employer}.")
+    prod=_activities(selection,"production",wanted)
+    projects=_activities(selection,"project",wanted)
+    other=_activities(selection,"other",wanted)
+    if prod:
+        sentences.append("En production IT, j’interviens notamment sur "+_join(prod)+".")
+    if projects:
+        sentences.append("Mes projets techniques me permettent de travailler sur "+_join(projects)+".")
+    elif other:
+        sentences.append("Mon parcours couvre également "+_join(other)+".")
+    if availability and sentences:
+        day=date.fromisoformat(availability)
+        if day.isoformat()!=availability: raise ValueError("Invalid availability")
+        months=("janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre")
+        cdi=any(_normalise(x)=="cdi" for x in contract_types)
+        sentences.append(("Je souhaite poursuivre cette trajectoire en CDI à partir de " if cdi else "Je suis disponible à partir de ")+months[day.month-1]+" "+str(day.year)+".")
+    return " ".join(sentences)
 
 def skill_label(fact):
     tags={_normalise(t) for t in fact.tags}
