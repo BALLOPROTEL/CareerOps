@@ -7,6 +7,7 @@ import unittest
 from careerops.cv_document import load_document
 from careerops.cv_pdf import render_cv, LayoutError
 from careerops.cv_facts import CVSelection
+from careerops.cv_editorial import display_text
 
 FIXTURE=Path(__file__).resolve().parents[1]/"fixtures"/"cv.synthetic.json"
 
@@ -30,7 +31,7 @@ class PDFTests(unittest.TestCase):
                 self.assertIn(self.profile.name,flat)
                 self.assertNotIn("Certification AWS non vérifiée",flat)
                 for f in selection.facts:
-                    self.assertIn(" ".join(f.text.split()),flat)
+                    self.assertIn(" ".join(display_text(f.text,f.context).split()),flat)
                 fonts=subprocess.check_output(["pdffonts",str(path)],text=True)
                 self.assertIn("DejaVuSans",fonts)
                 # Embedded Unicode fonts are expected for the content; base Helvetica may be unused.
