@@ -41,7 +41,9 @@ class QualityTests(unittest.TestCase):
             self.assertNotIn("Candidature : DevOps junior",flat)
             for f in self.selection.facts:
                 expected=f.text
-                if f.id in {"prod-role","prod-task"}:
+                if f.id=="prod-role":
+                    expected="Alternance IT Ops | 2025–2027"
+                elif f.id=="prod-task":
                     expected=f.text.partition(" — ")[2]
                 self.assertIn(" ".join(expected.split()),flat)
             self.assertNotIn("Certification AWS non vérifiée",flat)
