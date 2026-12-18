@@ -87,10 +87,17 @@ def select_facts(facts,keywords,*,limit=14):
             if len(anchors)==1: add(anchors[0])
         for f in [f for f in approved if f.section=="education"][:4]:
             add(f)
-        # Keep at least one relevant technical project and skills entry.
-        for section in ("project","skill"):
-            item=next((f for f in ranked if f.section==section),None)
-            if item is not None: add(item)
+        # Preserve a skills entry and up to two distinct relevant projects.
+        # Never reserve a second project merely to fill a quota.
+        skill=next((f for f in ranked if f.section=="skill"),None)
+        if skill is not None: add(skill)
+        project_keys=set()
+        for item in ranked:
+            if item.section!="project" or employer(item) in project_keys: continue
+            if project_keys and not tags(item)&wanted: continue
+            if len(project_keys)>=2: break
+            add(item)
+            if item in selected: project_keys.add(employer(item))
         if limit>=16:
             # One complementary course/certification where approved and space
             # was explicitly requested; never turn training into certification.
