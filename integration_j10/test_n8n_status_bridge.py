@@ -52,9 +52,9 @@ CREATE ROLE {STATUS_ROLE} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB
 GRANT CONNECT ON DATABASE careerops TO {STATUS_ROLE};
 SET ROLE careerops_owner;
 CREATE FUNCTION careerops.operator_simulation_status() RETURNS jsonb
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,careerops AS $
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,careerops AS $status$
  SELECT careerops.simulation_status('{T}'::uuid)
-$;
+$status$;
 REVOKE ALL ON FUNCTION careerops.operator_simulation_status() FROM PUBLIC;
 GRANT USAGE ON SCHEMA careerops TO {STATUS_ROLE};
 GRANT EXECUTE ON FUNCTION careerops.operator_simulation_status() TO {STATUS_ROLE};
@@ -66,7 +66,8 @@ COMMIT;
              "postgres", "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
              "-U", "postgres", "-d", "careerops"],
             input=setup_sql, capture_output=True, text=True, timeout=60)
-        self.assertEqual(setup.returncode, 0, "Dedicated reader provisioning failed")
+        self.assertEqual(setup.returncode, 0, "Dedicated reader provisioning failed: " +
+                         setup.stderr.replace(password, "[redacted]")[:1000])
         # Remove fixture grants/function/role before the existing encrypted
         # restoration test; its schema-004 backup must remain unchanged.
         def remove_status_fixture():
