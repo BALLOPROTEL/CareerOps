@@ -91,6 +91,11 @@ def select_facts(facts,keywords,*,limit=14):
         for section in ("project","skill"):
             item=next((f for f in ranked if f.section==section),None)
             if item is not None: add(item)
+        if limit>=16:
+            # One complementary course/certification where approved and space
+            # was explicitly requested; never turn training into certification.
+            extra=next((f for f in ranked if f.section in {"certification","training"}),None)
+            if extra is not None: add(extra)
     for f in ranked:
         if len(selected)>=limit: break
         if limit>=12 and f.section=="experience" and f not in selected:
