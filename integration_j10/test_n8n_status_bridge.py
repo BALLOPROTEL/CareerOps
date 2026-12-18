@@ -4,6 +4,8 @@ The HTTP server and all generated credentials/workflows are temporary fixtures.
 The API has no write route, and the n8n container receives no DB credential or
 Docker socket. This is not a deployment recipe.
 """
+from base64 import b64encode
+from http.client import HTTPConnection
 from http.server import HTTPServer
 from ipaddress import ip_address
 import json
@@ -19,6 +21,7 @@ from uuid import uuid4
 
 from test_postgres import db, quote, controls, ingest, prepare, reserve
 from careerops.status_http import make_status_handler
+from careerops.dashboard_web import make_dashboard_handler
 from careerops.status_repository import make_read_only_scope, STATUS_ROLE
 
 T = "00000000-0000-4000-8000-000000000011"
@@ -199,10 +202,38 @@ COMMIT;
         def reservations():
             return int(db(f"SELECT count(*) FROM careerops.reservations WHERE tenant_id='{T}'"))
 
+        # Independent private browser handler, same restricted DB identity,
+        # different ephemeral authentication secret, loopback only.
+        dashboard_password = secrets.token_urlsafe(32)
+        dashboard_server = HTTPServer(("127.0.0.1", 0),
+                                      make_dashboard_handler(scope, dashboard_password))
+        dashboard_thread = Thread(target=dashboard_server.serve_forever, daemon=True)
+        dashboard_thread.start()
+        self.addCleanup(dashboard_server.server_close)
+        self.addCleanup(dashboard_thread.join, 5)
+        self.addCleanup(dashboard_server.shutdown)
+        basic = "Basic " + b64encode(("operator:" + dashboard_password).encode()).decode()
+
+        def dashboard(expected_used, expected_text):
+            conn = HTTPConnection("127.0.0.1", dashboard_server.server_port, timeout=10)
+            try:
+                conn.request("GET", "/dashboard", headers={"Authorization": basic})
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                page = response.read().decode()
+                self.assertIn(f'data-metric="reserved">{expected_used}', page)
+                self.assertIn('data-metric="sent">0', page)
+                self.assertIn(expected_text, page)
+            finally:
+                conn.close()
+
+        self.assertEqual(reservations(), 0)
+        dashboard(0, "Arrêt d’urgence actif")
         self.assertEqual(reservations(), 0)
         run_case("stopped", token, 200, False)
         self.assertEqual(reservations(), 0)
         controls(T, False, 1)
+        dashboard(0, "Simulation uniquement")
         run_case("allowed", token, 200, True)
         self.assertEqual(reservations(), 0, "read-only review must not consume quota")
         run_case("unauthorized", "invalid-" + secrets.token_urlsafe(32), 401, False)
@@ -210,9 +241,12 @@ COMMIT;
         # Only the trusted test harness reserves a simulation.
         app = prepare(T, ingest(T, "n8n-http-quota"))
         self.assertEqual(reserve(T, app), "simulated")
+        dashboard(1, "Quota de simulation épuisé")
         run_case("quota", token, 200, False)
         self.assertEqual(reservations(), 1)
+        print("PASS: authenticated dashboard -> dedicated SQL, stopped/allowed/quota, zero extra reservations", flush=True)
         controls(T, True, 1)
         with scope() as repository:
             self.assertEqual(repository.simulation_status()["applications_sent"], 0)
+
 
