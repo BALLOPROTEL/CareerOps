@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock
 from careerops.cv_document import load_document
 from careerops.cv_store import draft_payload,approved_document
-from careerops.cv_message import make_message
+from careerops.cv_message import make_message, message_evidence
 
 F=Path(__file__).resolve().parents[1]/"fixtures"/"cv.synthetic.json"
 
@@ -31,7 +31,7 @@ class DocumentaryTests(unittest.TestCase):
         self.assertTrue(a.requires_review)
         self.assertEqual(a.applications_sent,0)
         for fid in a.evidence_ids:
-            self.assertIn(next(f.text for f in s.facts if f.id==fid),a.body)
+            self.assertIn(message_evidence(next(f for f in s.facts if f.id==fid)),a.body)
         self.assertNotIn("Certification AWS",a.body)
         with self.assertRaises(ValueError): make_message(self.p,s,employer="Alpha\nBcc: other",title="DevOps")
         with self.assertRaises(PermissionError): make_message(replace(self.p,approved=False),s,employer="Alpha",title="DevOps")
