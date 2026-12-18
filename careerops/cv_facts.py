@@ -87,10 +87,24 @@ def select_facts(facts,keywords,*,limit=14):
             if len(anchors)==1: add(anchors[0])
         for f in [f for f in approved if f.section=="education"][:4]:
             add(f)
-        # Preserve a skills entry and up to two distinct relevant projects.
-        # Never reserve a second project merely to fill a quota.
+        # A fuller CV prioritizes concrete professional evidence and skill
+        # domains before filling remaining space with repeated project facts.
+        if limit>=16:
+            current_groups={employer(a) for a in selected if a.section=="experience"
+                            and a.context=="production" and role_parts(a) is not None
+                            and role_parts(a)[2].casefold().startswith("depuis ")}
+            for item in ranked:
+                if item.section=="experience" and employer(item) in current_groups and tags(item)&wanted:
+                    if sum(a.section=="experience" and employer(a)==employer(item) for a in selected)<3:
+                        add(item)
         skill=next((f for f in ranked if f.section=="skill"),None)
         if skill is not None: add(skill)
+        if limit>=16:
+            for item in ranked:
+                if item.section!="skill" or item in selected or not tags(item)&wanted: continue
+                if sum(a.section=="skill" for a in selected)>=3: break
+                add(item)
+        # Preserve up to two distinct relevant projects before extra detail.
         project_keys=set()
         for item in ranked:
             if item.section!="project" or employer(item) in project_keys: continue
@@ -99,9 +113,14 @@ def select_facts(facts,keywords,*,limit=14):
             add(item)
             if item in selected: project_keys.add(employer(item))
         if limit>=16:
-            # One complementary course/certification where approved and space
-            # was explicitly requested; never turn training into certification.
-            extra=next((f for f in ranked if f.section in {"certification","training"}),None)
+            # A selected project can carry explicit leadership evidence. Do not
+            # infer a leadership role from the repository or from keyword hits.
+            for item in ranked:
+                if item.section=="project" and employer(item) in project_keys and re.match(
+                    r"(?i)^(?:lead dev|lead developer|tech lead|chef de projet|responsable technique)\b",
+                    item.text.partition(" — ")[2]):
+                    add(item)
+            extra=next((f for f in ranked if f.section in {"certification","training"} and tags(f)&wanted),None)
             if extra is not None: add(extra)
     for f in ranked:
         if len(selected)>=limit: break

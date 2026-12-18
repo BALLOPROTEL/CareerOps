@@ -54,10 +54,10 @@ def _activities(selection,context,wanted):
             "autosys":"l’ordonnancement AutoSys","changements":"la gestion du change",
             "change":"la gestion du change","déploiement":"les déploiements applicatifs",
             "déploiements":"les déploiements applicatifs","automatisation":"l’automatisation",
-            "scripting":"le scripting","openshift":"OpenShift","iac":"l’Infrastructure as Code",
+            "scripting":"le scripting","openshift":"l’utilisation d’OpenShift","iac":"l’Infrastructure as Code",
             "ci/cd":"les pipelines CI/CD"}
     found={}
-    for fact in selection.facts:
+    for fact in sorted(selection.facts,key=lambda f:(f.section=="skill",-relevance(f,wanted))):
         if fact.context!=context or fact.section not in {"experience","project","skill"}: continue
         for tag in fact.tags:
             norm=_normalise(tag)
@@ -122,3 +122,13 @@ def skill_label(fact):
     if fact.context=="project": return "CI/CD & projets techniques" if tags & {"ci/cd","docker","kubernetes","git"} else "Projets techniques"
     if tags & {"dynatrace","observabilité","observability"}: return "Observabilité"
     return "Développement & systèmes" if tags & {"node.js","javascript","postgresql","redis"} else "Compétences complémentaires"
+
+def skill_line(fact):
+    label=skill_label(fact)
+    value=skill_text(fact.text,fact.context)
+    if label=="Observabilité":
+        parts=[p.strip().rstrip(".") for p in value.split(",")]
+        distinct=[p for p in parts if _normalise(p)!=_normalise(label)]
+        if distinct:
+            value=", ".join(distinct)+("." if value.endswith(".") else "")
+    return label+" : "+value

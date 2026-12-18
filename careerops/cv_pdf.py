@@ -5,10 +5,10 @@ from threading import RLock
 import unicodedata
 from careerops.cv_document import DocumentProfile
 from careerops.cv_facts import CVSelection
-from careerops.cv_editorial import role_parts, employer_key, display_text, intro_text, relevance, skill_label, skill_text
+from careerops.cv_editorial import role_parts, employer_key, display_text, intro_text, relevance, skill_line
 
 LABELS={"experience":"Expérience professionnelle","project":"Projets techniques","education":"Formation","certification":"Certifications","training":"Formations complémentaires","skill":"Compétences","language":"Langues"}
-ORDER=("experience","project","skill","language","certification","training","education")
+ORDER=("experience","project","skill","education","certification","training","language")
 INK="#15334B"
 ACCENT="#007D83"
 BODY="#263A4D"
@@ -155,7 +155,7 @@ def render_cv(profile,selection,*,target_title=None,keywords=(),availability=Non
                     y-=3
             elif section=="skill":
                 for fact in sorted(facts,key=lambda f:-relevance(f,keywords)):
-                    paragraph(skill_label(fact)+" : "+skill_text(fact.text,fact.context))
+                    paragraph(skill_line(fact))
             else:
                 for fact in facts:
                     paragraph(fact.text,context=fact.context)

@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from careerops.cv_document import load_document
 from careerops.cv_facts import Fact, CVSelection
-from careerops.cv_editorial import display_text, role_parts, intro_text, skill_text
+from careerops.cv_editorial import display_text, role_parts, intro_text, skill_text, skill_line
 from careerops.cv_pdf import render_cv
-from careerops.cv_message import make_message
+from careerops.cv_message import make_message, message_evidence
 
 F=Path(__file__).resolve().parents[1]/"fixtures"/"cv.synthetic.json"
 
@@ -104,3 +104,36 @@ class EditorialTests(unittest.TestCase):
         self.assertIn("Projet Gamma",text)
         self.assertLess(text.index("Projet Epsilon"),text.index("Projet Gamma"))
         self.assertNotIn("Projet interdit",text)
+
+    def test_full_selection_keeps_operational_proof_and_project_lead(self):
+        extra=(
+            Fact("prod3","experience","production","Société Alpha — Ordonnancement AutoSys et automatisation.",("AutoSys","automatisation"),"fixture:p3",True),
+            Fact("obs","skill","other","Dynatrace, observabilité.",("Dynatrace","observabilité"),"fixture:obs",True),
+            Fact("ops","skill","production","AutoSys, Linux, incidents.",("AutoSys","Linux","incidents"),"fixture:ops",True),
+            Fact("lead","project","project","Projet Gamma — Lead Dev ; architecture microservices.",("Lead Dev","microservices"),"fixture:lead",True),
+            Fact("second-project","project","project","Projet Delta — Automatisation Jenkins.",("Jenkins",),"fixture:delta",True),
+        )
+        p=replace(self.p,facts=self.facts+extra)
+        words=["Linux","incidents","AutoSys","automatisation","Kubernetes","Dynatrace","Jenkins","Git","CI/CD"]
+        s=p.select(words,limit=18)
+        ids={f.id for f in s.facts}
+        self.assertTrue({"prod1","prod2","prod3","obs","ops","lead","second-project"}<=ids)
+        flat=self.extract(p,s,words)
+        self.assertIn("Lead Dev",flat)
+        self.assertIn("Observabilité : Dynatrace.",flat)
+        self.assertNotIn("Dynatrace, observabilité",flat)
+        self.assertEqual(skill_line(extra[1]),"Observabilité : Dynatrace.")
+        self.assertNotIn("laboratoire",flat)
+
+    def test_message_keeps_relevant_production_and_normalizes_project(self):
+        words=["Linux","incidents","déploiements","changements"]
+        s=self.p.select(words,limit=15)
+        msg=make_message(self.p,s,employer="Recruteur fictif",title="Production IT junior",keywords=words)
+        self.assertEqual(set(msg.evidence_ids),{"prod1","prod2"})
+        self.assertNotIn("Société Bêta",msg.body)
+        self.assertNotIn("Autre élément :",msg.body)
+        self.assertIn("du change",msg.body)
+        self.assertIn("Kubernetes (Kind)",message_evidence(self.facts[3]))
+        self.assertNotIn("laboratoire",message_evidence(self.facts[3]))
+        self.assertTrue(msg.requires_review)
+        self.assertEqual(msg.applications_sent,0)

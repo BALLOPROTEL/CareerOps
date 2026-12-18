@@ -7,6 +7,7 @@ import unicodedata
 from careerops.cv_document import DocumentProfile
 from careerops.cv_facts import CVSelection
 from careerops.domain import _normalise
+from careerops.cv_editorial import display_text, role_parts, skill_text
 
 @dataclass(frozen=True)
 class ApplicationDraft:
@@ -48,24 +49,48 @@ def make_message(profile,selection,*,employer,title,reference="",keywords=(),ava
     facts=[first] if first is not None else []
     # Prefer complementary evidence rather than repeating a skill list.
     others=[f for f in ranked if f!=first and f.section in {"experience","project"}]
-    different=[f for f in others if first is not None and f.context!=first.context]
-    if different or others: facts.append((different or others)[0])
-    elif len(facts)==1:
-        extra=next((f for f in ranked if f!=first),None)
-        if extra is not None: facts.append(extra)
+    # Relevance comes before context variety. A second production achievement
+    # is preferable to an unrelated stage when it better fits the vacancy.
+    matched=[f for f in others if score(f)>0]
+    if matched:
+        facts.append(min(matched,key=lambda f:(-score(f),f.context==first.context,profile.facts.index(f))))
+    elif first is not None and score(first)==0 and others:
+        facts.append(others[0])
     if not facts: raise ValueError("No relevant approved facts")
-    labels={"production":"En production","project":"En projet","training":"En formation","education":"Dans mes études","personal":"À titre personnel","other":"Autre élément"}
     subject=f"Candidature - {title}"+(f" ({ref})" if ref else "")
     if len(subject)>200: raise ValueError("Subject too long")
-    details="\n\n".join(f"{labels[f.context]} : {f.text}" for f in facts)
+    details="\n\n".join(message_evidence(f) for f in facts)
     timing=""
     if availability is not None:
         day=date.fromisoformat(availability)
         if day.isoformat()!=availability: raise ValueError("Invalid availability")
         months=("janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre")
         timing=f"\n\nJe suis disponible à partir de {months[day.month-1]} {day.year}."
-    body=(f"Bonjour,\n\nVotre offre « {title} » chez {employer} m'intéresse. "
-          "Je vous propose ma candidature en m'appuyant sur les éléments suivants de mon parcours :\n\n"+details+timing+
+    body=(f"Bonjour,\n\nJe souhaite vous présenter ma candidature à votre offre « {title} » chez {employer}. "
+          "Mon parcours m'a permis de développer des compétences que je souhaite mettre au service de votre équipe.\n\n"+details+timing+
           "\n\nJe serais ravi d'échanger avec vous sur les besoins du poste et mon parcours.\n\nCordialement,\n"+profile.name)
-    if len(facts)==1: body=body.replace("les éléments suivants","l'élément suivant",1)
     return ApplicationDraft(subject,body,tuple(f.id for f in facts))
+
+def message_evidence(fact):
+    """Controlled prose based on a single approved fact. No external generation."""
+    text=display_text(fact.text,fact.context)
+    prefix,sep,tail=text.partition(" — ")
+    parts=role_parts(fact)
+    def lower_initial(value):
+        return value[0].lower()+value[1:] if len(value)>1 and value[1].islower() else value
+    if fact.section=="experience" and parts:
+        employer,role,when,mission=parts
+        sentence=f"Mon expérience chez {employer} ({role}, {when})"
+        if mission:
+            return sentence+" comprend notamment : "+lower_initial(display_text(mission,fact.context))
+        return sentence+"."
+    if fact.section=="experience" and sep:
+        return f"Chez {prefix}, mes missions comprennent notamment : "+lower_initial(tail)
+    if fact.section=="project" and sep:
+        return f"Le projet {prefix} illustre également mon parcours technique : "+lower_initial(tail)
+    if fact.section=="project":
+        return "Mes projets techniques comprennent notamment : "+text
+    if fact.section=="experience":
+        return ("Mon expérience en production comprend notamment : " if fact.context=="production"
+                else "Mon parcours professionnel comprend notamment : ")+text
+    return "Mes compétences comprennent notamment : "+skill_text(fact.text,fact.context)
