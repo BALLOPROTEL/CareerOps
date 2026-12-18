@@ -55,7 +55,8 @@ def select_facts(facts,keywords,*,limit=14):
     wanted={_normalise(k) for k in keywords}
     approved=[f for f in facts if f.approved]
     def tags(f): return {_normalise(t) for t in f.tags}
-    ranked=sorted(approved,key=lambda f:(-len(tags(f)&wanted),SECTIONS.index(f.section),f.id))
+    # Keep relevance deterministic, with reviewed source order as the tie-break.
+    ranked=sorted(approved,key=lambda f:(-len(tags(f)&wanted),SECTIONS.index(f.section),facts.index(f)))
     # Preserve education and experience if available, regardless of keyword overlap.
     selected=[]
     for section in ("experience","education"):
@@ -64,8 +65,9 @@ def select_facts(facts,keywords,*,limit=14):
         if item: selected.append(item)
     # For a full CV, reserve space for career breadth before keyword ranking.
     # A shared, explicit employer prefix is used only when present in the source.
+    from careerops.cv_editorial import employer_key, role_parts
     def employer(f):
-        return f.text.partition(" — ")[0] if " — " in f.text else f.id
+        return employer_key(f)
     def add(f):
         if len(selected)<limit and f not in selected:
             selected.append(f)
@@ -78,6 +80,11 @@ def select_facts(facts,keywords,*,limit=14):
             if f.section=="experience" and employer(f) not in seen and len(seen)<3:
                 add(f)
                 seen.add(employer(f))
+        # Preserve the explicit role anchor of every selected employer, where
+        # unique; a relevant task alone must not replace the candidate's title.
+        for key in tuple(dict.fromkeys(employer(f) for f in selected if f.section=="experience")):
+            anchors=[f for f in approved if f.section=="experience" and employer(f)==key and role_parts(f) is not None]
+            if len(anchors)==1: add(anchors[0])
         for f in [f for f in approved if f.section=="education"][:4]:
             add(f)
         # Keep at least one relevant technical project and skills entry.
@@ -86,6 +93,11 @@ def select_facts(facts,keywords,*,limit=14):
             if item is not None: add(item)
     for f in ranked:
         if len(selected)>=limit: break
+        if limit>=12 and f.section=="experience" and f not in selected:
+            anchors=[a for a in approved if a.section=="experience" and employer(a)==employer(f) and role_parts(a) is not None]
+            if len(anchors)==1 and anchors[0] not in selected:
+                if len(selected)+2>limit and anchors[0]!=f: continue
+                add(anchors[0])
         add(f)
     matched=set().union(*(tags(f) for f in selected))
     return CVSelection(tuple(selected),tuple(sorted(wanted-matched)))
