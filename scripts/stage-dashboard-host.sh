@@ -22,8 +22,10 @@ BASE=32a62650af363b12c636d43ba44c45923f3ecce3
 test "$(runuser -u careerops -- git -C "$SOURCE" rev-parse HEAD)" = "$BASE"
 test -z "$(runuser -u careerops -- git -C "$SOURCE" status --porcelain)"
 for path in "$APP" "$CONF" "$UNIT"; do test ! -e "$path" && test ! -L "$path"; done
-! getent passwd careerops-dashboard >/dev/null
-! getent group careerops-dashboard >/dev/null
+if getent passwd careerops-dashboard >/dev/null || getent group careerops-dashboard >/dev/null; then
+    echo 'REFUS: identite systeme existante; reconcilier sans ecraser' >&2
+    exit 1
+fi
 test -z "$(ss -H -ltn 'sport = :8765')"
 failed=$(systemctl --failed --no-pager --plain --no-legend | awk 'NF{print $1}')
 if [[ -n "$failed" && "$failed" != cloud-init.service ]]; then
@@ -68,12 +70,18 @@ addr=$(docker inspect "$pg" --format '{{with index .NetworkSettings.Networks "ca
 PYTHONPATH="$stage" /usr/bin/python3 -P -s -m careerops.dashboard_unit --db-address "$addr" > "$stage/careerops-dashboard.service"
 # No unattended upgrades/removals, no apt update, and no service restarts.
 if ! /usr/bin/python3 -c 'import psycopg2' >/dev/null 2>&1; then
-    candidate=$(apt-cache policy python3-psycopg2 | awk '/Candidate:/{print $2;exit}')
+    candidate=$(apt-cache policy python3-psycopg2 | awk '/Candidate:/{if (++n == 1) v=$2} END{if(n==1) print v; else exit 1}')
     [[ -n "$candidate" && "$candidate" != '(none)' && "$candidate" =~ ^[0-9A-Za-z.+:~_-]+$ ]]
-    plan=$(apt-get -s --no-install-recommends install "python3-psycopg2=$candidate")
-    printf '%s\n' "$plan" | grep -Eq '^0 upgraded, [0-9]+ newly installed, 0 to remove and [0-9]+ not upgraded\.$'
+    plan=$(apt-get -s --no-install-recommends --no-upgrade --no-remove install "python3-psycopg2=$candidate")
+    printf '%s\n' "$plan"
+    grep -Eq '^0 upgraded, [12] newly installed, 0 to remove and [0-9]+ not upgraded\.$' <<< "$plan"
+    packages=$(awk '$1=="Inst"{print $2}' <<< "$plan" | sort)
+    if [[ "$packages" != python3-psycopg2 && "$packages" != $'libpq5\npython3-psycopg2' ]]; then
+        echo 'REFUS: plan apt hors des deux dependances attendues' >&2
+        exit 1
+    fi
     echo 'PASS: plan apt sans mise a niveau ni suppression'
-    DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get -y --no-install-recommends --no-upgrade install "python3-psycopg2=$candidate"
+    DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get -y --no-install-recommends --no-upgrade --no-remove install "python3-psycopg2=$candidate"
 fi
 /usr/bin/python3 -c 'import psycopg2; print("PASS: psycopg2 present")'
 # Additive OS changes only. On partial failure retain inactive files for review;
