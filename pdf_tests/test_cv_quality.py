@@ -7,6 +7,7 @@ import unittest
 
 from careerops.cv_document import load_document
 from careerops.cv_facts import Fact
+from careerops.cv_editorial import display_text
 from careerops.cv_message import make_message
 from careerops.cv_pdf import render_cv
 
@@ -41,9 +42,11 @@ class QualityTests(unittest.TestCase):
             self.assertNotIn("Candidature : DevOps junior",flat)
             for f in self.selection.facts:
                 expected=f.text
-                if f.id in {"prod-role","prod-task"}:
+                if f.id=="prod-role":
+                    expected="Alternance IT Ops | 2025–2027"
+                elif f.id=="prod-task":
                     expected=f.text.partition(" — ")[2]
-                self.assertIn(" ".join(expected.split()),flat)
+                self.assertIn(" ".join(display_text(expected,f.context).split()),flat)
             self.assertNotIn("Certification AWS non vérifiée",flat)
 
     def test_production_first_in_message(self):
