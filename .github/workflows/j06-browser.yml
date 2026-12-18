@@ -1,10 +1,10 @@
 name: J06 Browser
 on:
   pull_request:
-    paths: ['careerops/portal_simulation.py','browser_tests/**','.github/workflows/j06-browser.yml']
+    paths: ['careerops/portal_simulation.py','careerops/portal_fallback_simulation.py','careerops/fallback_simulation.py','browser_tests/**','.github/workflows/j06-browser.yml']
   push:
     branches: [main]
-    paths: ['careerops/portal_simulation.py','browser_tests/**','.github/workflows/j06-browser.yml']
+    paths: ['careerops/portal_simulation.py','careerops/portal_fallback_simulation.py','careerops/fallback_simulation.py','browser_tests/**','.github/workflows/j06-browser.yml']
 permissions:
   contents: read
 jobs:
