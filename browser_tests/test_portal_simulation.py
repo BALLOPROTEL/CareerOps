@@ -30,3 +30,12 @@ class PortalTests(unittest.TestCase):
                 self.assertEqual(r.status,"ACTION_REQUIRED")
                 self.assertEqual(r.filled_fields,())
                 self.assertEqual(r.applications_sent,0)
+
+    def test_strict_field_preflight(self):
+        for provider in ("generic","greenhouse","lever"):
+            for scenario in ("duplicate","wrong_type","readonly"):
+                with self.subTest(provider=provider,scenario=scenario):
+                    result=run_fixture(provider=provider,scenario=scenario,simulation=True,emergency_stop=False)
+                    self.assertEqual(result.status,"ACTION_REQUIRED")
+                    self.assertEqual(result.filled_fields,())
+                    self.assertEqual(result.applications_sent,0)
