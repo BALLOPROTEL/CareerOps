@@ -6,12 +6,12 @@ Dernière revue : 18 décembre 2026.
 
 ## Référence opérationnelle et travaux en cours
 
-- Infrastructure n8n/PostgreSQL sur VPS, accès privé, sauvegardes chiffrées et copies externes. Schéma métier 004 déployé. Les versions documentaires approuvées sont conservées ; la restauration de la dernière sauvegarde reste à recetter.
+- Infrastructure n8n/PostgreSQL sur VPS, accès privé, sauvegardes chiffrées et copies externes. Schéma métier 004 déployé. Les versions documentaires approuvées sont conservées ; restauration isolée de la dernière sauvegarde externe validée le 18 décembre 2026, puis nettoyage et readiness OK.
 - Baseline déployée : `32a62650af363b12c636d43ba44c45923f3ecce3`. Revue opérateur : readiness OK, arrêt d'urgence actif, zéro envoi. Aucun secret ou détail candidat ici.
-- PR #17 : moteur documentaire V2.2, 5/5 workflows réussis au commit `b6f8f31`. Revue visuelle du portefeuille enrichi restante.
+- PR #17 : moteur documentaire V2.2, 5/5 workflows réussis au commit `b6f8f31`. Génération privée de trois variantes d'une page avec texte extractible validée par l'opérateur ; revue visuelle et pertinence comparative restantes.
 - PR #18 : parcours PDF/registre en simulation, 4/4 workflows réussis au commit `3735c47`. Les transports Google sont factices ; workflows n8n et connecteurs réels non certifiés.
-- PR #14 et #16 : adaptateurs navigateur et secours, tests synthétiques verts ; qualification restante. Aucune soumission externe.
-- J08–J10 : suivi recruteurs, observabilité et recette de mise en service restent à réaliser.
+- PR #14 et #16 : adaptateurs navigateur et secours, intégration locale Chromium 7/7 tests et CI verte ; qualification des accès et fournisseurs réels restante. Aucune soumission externe.
+- PR #21 : socle de suivi recruteurs local, CI 4/4 verte ; persistance et intégration réelle restantes. PR #23 : socle de pilotage agrégé en lecture seule, nouvelle CI à qualifier. J10 reste à réaliser.
 
 ## Mise à jour du CV et des preuves
 
