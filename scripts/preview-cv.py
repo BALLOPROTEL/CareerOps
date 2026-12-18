@@ -44,13 +44,13 @@ def main():
     args.output.mkdir(mode=0o700,parents=True,exist_ok=False)
     for i,(name,title,words) in enumerate(VARIANTS,1):
         selection=profile.select(words,limit=args.limit)
-        pdf=render_cv(profile,selection,target_title=title,keywords=words)
+        pdf=render_cv(profile,selection,target_title=title,keywords=words,availability=args.availability,contract_types=("CDI",))
         msg=make_message(profile,selection,employer="Entreprise fictive",title=title,
-                         reference=f"TEST-J04-V21-{i}",keywords=words,availability=args.availability)
+                         reference=f"TEST-J04-V22-{i}",keywords=words,availability=args.availability)
         if not msg.requires_review or msg.applications_sent!=0:
             raise RuntimeError("Unexpected review state")
-        (args.output/f"CV_{name}_RECETTE_V21.pdf").write_bytes(pdf)
-        (args.output/f"Message_{name}_RECETTE_V21.txt").write_text(msg.subject+"\n\n"+msg.body,encoding="utf-8")
+        (args.output/f"CV_{name}_RECETTE_V22.pdf").write_bytes(pdf)
+        (args.output/f"Message_{name}_RECETTE_V22.txt").write_text(msg.subject+"\n\n"+msg.body,encoding="utf-8")
         print(f"PASS: {name}, {len(selection.facts)} faits, SHA256 {hashlib.sha256(pdf).hexdigest()}")
     print("PASS: review artifacts only, zero submissions")
 
