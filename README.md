@@ -2,7 +2,7 @@
 
 Plateforme personnelle d'automatisation de recherche d'emploi : qualification des offres, CV personnalisés, candidature, suivi et réponses courantes aux recruteurs.
 
-**État : J00 clôturé (CI main 7/7), J01 infrastructure en cours — simulation uniquement.** Aucun VPS ni connecteur réel n'est déployé. Aucun envoi réel depuis ce projet.
+**État au 18 décembre 2026 : pilote technique déployé sur VPS, mode simulation uniquement, arrêt d’urgence actif.** Le schéma métier 004 est déployé. Les évolutions documentaires et la recette intégrée sont en qualification. Aucun connecteur réel activé, aucun envoi réel depuis ce projet. Voir [état vérifié et règles de mise à jour du portefeuille](docs/project-status.md).
 
 ## Objectifs
 - 10 candidatures pertinentes par jour, priorité aux annonces ouvertes ; spontanées en complément.
