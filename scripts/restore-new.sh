@@ -36,9 +36,15 @@ dc=(docker compose --env-file "$envpath" -p "$project")
 "${dc[@]}" run --rm --no-deps --pull never -T --entrypoint tar n8n -C /home/node/.n8n -xf - < "$work/n8n-data.tar"
 if [[ -f "$work/careerops.dump" ]]; then
   bash scripts/provision-business.sh "$project" --empty "$envpath"
+  # pg_dump contains function ACLs but does not contain global roles.
+  # Create only the disabled role in this NEW cluster. Never restore LOGIN
+  # or the original credential, including when restoring a newer archive.
+  "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'CREATE ROLE careerops_status_reader NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;'
   "${dc[@]}" exec -T postgres pg_restore -U postgres -d careerops --exit-on-error < "$work/careerops.dump"
   versions=$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'SELECT array_agg(version ORDER BY version)::text FROM careerops.schema_migrations')
   [[ "$versions" = "{1}" || "$versions" = "{1,2}" || "$versions" = "{1,2,3}" || "$versions" = "{1,2,3,4}" ]]
+  test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_status_reader' AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication AND NOT rolbypassrls AND rolpassword IS NULL")" = 1
   echo "PASS: business database restored"
 fi
 echo "Restored into isolated project. n8n NOT started. Inspect/deactivate restored workflows before any restart."
+

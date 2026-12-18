@@ -6,7 +6,7 @@ Dernière revue : 18 décembre 2026.
 
 ## Référence opérationnelle et travaux en cours
 
-- Infrastructure n8n/PostgreSQL sur VPS, accès privé, sauvegardes chiffrées et copies externes. Schéma métier 004 déployé. Les versions documentaires approuvées sont conservées ; restauration isolée de la dernière sauvegarde externe validée le 18 décembre 2026, puis nettoyage et readiness OK.
+- Infrastructure n8n/PostgreSQL sur VPS, accès privé, sauvegardes chiffrées et copies externes. Schéma métier 004 déployé. Les versions documentaires approuvées sont conservées ; restauration isolée de la sauvegarde V2 validée le 18 décembre 2026, puis nettoyage et readiness OK. V3 importée et sauvegarde externe vérifiée ; restauration V3 encore réservée.
 - Baseline déployée : `32a62650af363b12c636d43ba44c45923f3ecce3`. Revue opérateur : readiness OK, arrêt d'urgence actif, zéro envoi. Aucun secret ou détail candidat ici.
 - PR #17 : moteur documentaire V2.3, 5/5 workflows réussis au commit `5f9d177`. Génération privée de trois variantes d'une page avec texte extractible, 18 faits chacune et polices incorporées Unicode validée par l'opérateur ; revue visuelle et comparative V2.3 réalisée : structure graphique V2.3 explicitement validée par le propriétaire le 18 décembre. Corrections rédactionnelles (articles, accroche et message) au commit `5b9a464`, CI 5/5 PASS, fusion dans main `32fbdec`, CI push 5/5 PASS ; recette privée du rendu corrigé sur le profil V2 approuvé réalisée le 18 décembre : trois PDF A4 d'une page, empreintes SHA-256 concordantes, texte extractible, polices Unicode incorporées, revue visuelle des trois rendus et lecture des trois messages fictifs PASS. Qualification documentaire en simulation ; aucun envoi.
 - PR #18 : parcours PDF/registre en simulation, 4/4 workflows réussis au commit `92ea822` ; branche resynchronisée sur les corrections J04 au commit `99d1ee8`, requalification 4/4 PASS, fusion `ea7920e` et CI push 4/4 PASS. Les transports Google sont factices ; workflows n8n et connecteurs réels non certifiés.
@@ -17,7 +17,7 @@ Dernière revue : 18 décembre 2026.
 
 ## Révision main certifiée et recette opérateur
 
-Main code certifiée : `457e0a86b9d26f1ca49d44d1e515022e6ca2cda8` (5/5 workflows push PASS). Dernière révision récupérée et testée par l'opérateur : `582d2214b8434fda131b9d41ee276e8393f0923a` (4/4 workflows push PASS). Recette opérateur du 18 décembre 2026 : PASS, récupération exacte de ce SHA sans checkout ni redémarrage ; HEAD déployé inchangé (`32a62650af363b12c636d43ba44c45923f3ecce3`). Readiness OK ; contrôle en lecture seule du schéma 004, V1/V2 approuvées, 26 faits éligibles et deux exclus, permissions, arrêt actif, compteur d'envoi nul et WF00. Empreintes du profil V2 et de la sauvegarde externe conservées. Nouvelle génération privée de trois CV corrigés (18 faits chacun) ; empreintes des trois PDF reçus identiques à celles du journal opérateur, rendu visuel et messages fictifs revus. Preuve opérateur reçue pour #19 ; ce résultat ne vaut pas déploiement ni autorisation de production. Les données privées restent hors Git. Le propriétaire a validé le 18 décembre la nouvelle formulation de maturité pour une version documentaire V3 ; import privé, vérification opérateur et sauvegarde externe restent à prouver.
+Main code certifiée : `9e3e25461366dc88ef2538c85b6b5bd0bd1914e4` (PR #29, 5/5 workflows push PASS : CI, J04 PDF, J06 Browser, Image security, J02 PostgreSQL). Dernière révision récupérée sans déploiement par l'opérateur : cette même révision. Recette opérateur du 18 décembre 2026 : PASS, récupération exacte de ce SHA sans checkout ni redémarrage ; HEAD déployé inchangé (`32a62650af363b12c636d43ba44c45923f3ecce3`). Readiness OK ; contrôle en lecture seule du schéma 004, V1/V2 approuvées, 26 faits éligibles et deux exclus, permissions, arrêt actif, compteur d'envoi nul et WF00. Empreintes du profil V2 et de la sauvegarde externe conservées. Nouvelle génération privée de trois CV corrigés (18 faits chacun) ; empreintes des trois PDF reçus identiques à celles du journal opérateur, rendu visuel et messages fictifs revus. Preuve opérateur reçue pour #19 ; ce résultat ne vaut pas déploiement ni autorisation de production. Les données privées restent hors Git. Le propriétaire a validé le 18 décembre la nouvelle formulation de maturité pour une version documentaire V3 ; le journal opérateur confirme son import transactionnel, V1/V2 conservées, 28 faits dont 26 éligibles et deux exclus, sauvegarde chiffrée hors VPS vérifiée, WF00, readiness et arrêt actif. Trois CV privés d’une page de revue V2.3 générés sur V3, empreintes et contenu vérifiés ; zéro envoi. La restauration isolée V3 reste à qualifier. Aucun checkout ni déploiement.
 
 ## Bilan J00–J10 (qualification, pas mise en production)
 
@@ -25,14 +25,14 @@ Main code certifiée : `457e0a86b9d26f1ca49d44d1e515022e6ca2cda8` (5/5 workflows
 |---|---|
 | J00 | Cadrage et architecture validés ; gouvernance de la bascule maintenue. |
 | J01 | VPS privé, readiness, sauvegarde externe restaurée ; réserves image préversion, egress et qualification réelle maintenues. |
-| J02 | Schéma 004 et profils versionnés, restauration V2 vérifiée ; arrêt actif. |
+| J02 | Schéma 004 et profils versionnés, restauration V2 vérifiée ; V3 approuvée et copie externe vérifiée, restauration V3 en attente ; arrêt actif. |
 | J03 | Qualification et déduplication sur fixtures ; sources réelles à autoriser et vérifier. |
-| J04 | Baseline V2.3 corrigée et fusionnée ; recette sur profil V2 privé et revue visuelle des trois CV PASS. Qualification documentaire en simulation ; personnalisation sur offres réelles et preuves encore soumises à la gouvernance de la bascule. |
+| J04 | Baseline V2.3 corrigée et fusionnée ; recette sur profil V2 privé et revue visuelle des trois CV PASS ; V3 approuvée et trois nouvelles variantes vérifiées. Qualification documentaire en simulation ; personnalisation sur offres réelles et preuves encore soumises à la gouvernance de la bascule. |
 | J05 | Recette PDF/registre sur PostgreSQL fictif intégrée à main ; aucun OAuth ni envoi, runtime n8n métier à intégrer. |
 | J06 | Playwright hors réseau intégré à main ; parcours réels autorisés et isolation VPS à qualifier. |
 | J07 | Secours TinyFish simulé intégré à main ; budget durable et fournisseur non activés. |
 | J08 | Réconciliation locale fictive intégrée à main ; persistance et intégration à réaliser. |
-| J09 | Interface opérateur HTML privée, lecture seule et aperçus offline implémentés ; qualification de la branche et déploiement VPS à valider. Alertes et métriques durables restantes. |
+| J09 | Interface opérateur HTML privée, lecture seule et aperçus offline implémentés ; interface fusionnée #29, 5/5 workflows push PASS ; provisionnement du lecteur, transport TLS et déploiement VPS à qualifier. Alertes et métriques durables restantes. |
 | J10 | 20 dossiers fictifs, quota, rollback et restauration testés, fusion #25 (CI push 4/4 PASS) ; n8n isolé 6 cas PASS puis fusion #26 ; contrat HTTP de lecture et recette n8n/SQL intégrés sur main et certifiés CI (#27) ; adaptateur DB-API dédié qualifié en CI (#28), provisionnement privé sur VPS, transport sécurisé, orchestration métier complète, recette opérateur du déploiement futur, bascule et mesures réelles restantes. Recette opérateur de récupération sans déploiement et contrôle des documents PASS. |
 
 ## Mise à jour du CV et des preuves
@@ -55,4 +55,5 @@ Le statut d'un projet est une donnée évolutive, distincte de ses réalisations
 | Version stable | Plateforme opérationnelle, version stable | Release qualifiée, métriques observées et procédure de rollback vérifiée |
 
 En cas d'arrêt ou rollback, revoir le statut avant toute nouvelle candidature ; ne pas déduire la production d'une date, d'une release ou d'un pourcentage d'avancement. Les objectifs de volume et d'automatisation ne deviennent des résultats CV qu'après mesure et validation.
+
 
