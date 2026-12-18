@@ -1,0 +1,5 @@
+# J09 — Pilotage et observabilité
+
+Tranche 1 : photographie agrégée en lecture seule via l'API SQL existante simulation_status, sans migration. Affiche jour de quota Europe/Paris, mode, arrêt d'urgence, plafond et réservations simulées. Le quota restant est borné à zéro si le plafond a été abaissé. Aucun compteur de réservation ne vaut preuve de candidature envoyée. Les taux d'automatisation, de soumission et de retour recruteur ainsi que les coûts non mesurés sont explicitement null. Aucun renseignement candidat, aucune écriture SQL, aucun contrôle de changement de mode. La vue est informative : seule la réservation transactionnelle décide de l'éligibilité réelle.
+
+Le compteur des envois concerne CareerOps uniquement, pas l'automatisation ChatGPT existante. Cette tranche ne constitue pas un dashboard web déployé. Restent : interface privée authentifiée, mesures durables et preuves fournisseur, alertes opérationnelles, santé et budget, métriques des workflows n8n, tests sur la base pilote, recette J10.
