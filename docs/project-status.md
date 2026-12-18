@@ -11,7 +11,7 @@ Dernière revue : 18 décembre 2026.
 - PR #17 : moteur documentaire V2.3, 5/5 workflows réussis au commit `5f9d177`. Génération privée de trois variantes d'une page avec texte extractible, 18 faits chacune et polices incorporées Unicode validée par l'opérateur ; revue visuelle et comparative V2.3 réalisée : structure graphique V2.3 explicitement validée par le propriétaire le 18 décembre. Corrections rédactionnelles (articles, accroche et message) au commit `5b9a464`, CI 5/5 PASS, fusion dans main `32fbdec`, CI push 5/5 PASS ; nouvelle recette privée à réaliser avant qualification définitive.
 - PR #18 : parcours PDF/registre en simulation, 4/4 workflows réussis au commit `92ea822` ; branche resynchronisée sur les corrections J04 au commit `99d1ee8`, requalification 4/4 PASS, fusion `ea7920e` et CI push 4/4 PASS. Les transports Google sont factices ; workflows n8n et connecteurs réels non certifiés.
 - PR #14 et #16 : intégrées à main (`d6d688b`, `5c4f85f`), adaptateurs navigateur et secours en simulation uniquement ; CI de #14 après fusion 5/5 PASS, CI post-fusion #16 5/5 PASS ; intégration locale Chromium 7/7 tests ; qualification des accès et fournisseurs réels restante. Aucune soumission externe.
-- PR #21 : socle de suivi recruteurs local, CI 4/4 verte ; persistance et intégration réelle restantes. PR #23 : socle de pilotage agrégé en lecture seule, CI 4/4 verte. PR #25 : première recette de volume J10 sur 20 dossiers fictifs, CI 4/4 PASS au commit `cbebb07`, deux fenêtres de quota modélisées, rollback, idempotence, pagination, arrêt d'urgence et restauration chiffrée validés ; ne vaut pas qualification n8n complète ni autorisation de mise en service. Branche resynchronisée au commit `529d571`, requalification 4/4 PASS, fusion `0930316`, CI push en cours. PR #26 : 5/5 workflows PASS au commit `a6984ae`, dont le run n8n réel isolé `50294308552` : six cas de garde fictifs PASS, sans réseau ni connecteur.
+- PR #21 : socle de suivi recruteurs local, fusion `0886bff` et CI push 4/4 PASS ; persistance et intégration réelle restantes. PR #23 : socle de pilotage agrégé en lecture seule, fusion `1184166` et CI push 4/4 PASS (55 tests unitaires). PR #25 : première recette de volume J10 sur 20 dossiers fictifs, CI 4/4 PASS au commit `cbebb07`, deux fenêtres de quota modélisées, rollback, idempotence, pagination, arrêt d'urgence et restauration chiffrée validés ; ne vaut pas qualification n8n complète ni autorisation de mise en service. Branche resynchronisée au commit `529d571`, requalification 4/4 PASS, fusion `0930316`, CI push 4/4 PASS. PR #26 : 5/5 workflows PASS au commit `a6984ae`, dont le run n8n réel isolé `50294308552` : six cas de garde fictifs PASS, sans réseau ni connecteur ; fusion `1c152a3`, CI push en cours. PR #27 : frontière HTTP de lecture authentifiée et recette du runtime n8n relié au SQL fictif, 5/5 tests HTTP locaux PASS, CI à qualifier ; aucune activation VPS.
 
 ## Bilan J00–J10 (qualification, pas mise en production)
 
@@ -25,9 +25,9 @@ Dernière revue : 18 décembre 2026.
 | J05 | Recette PDF/registre sur PostgreSQL fictif intégrée à main ; aucun OAuth ni envoi, runtime n8n métier à intégrer. |
 | J06 | Playwright hors réseau intégré à main ; parcours réels autorisés et isolation VPS à qualifier. |
 | J07 | Secours TinyFish simulé intégré à main ; budget durable et fournisseur non activés. |
-| J08 | Réconciliation locale fictive qualifiée en branche ; persistance et intégration à réaliser. |
-| J09 | Indicateurs en lecture seule qualifiés en branche ; dashboard et alertes à réaliser. |
-| J10 | 20 dossiers fictifs, quota, rollback et restauration testés, fusion #25 (CI push en cours) ; n8n isolé 6 cas PASS ; recette intégrée, bascule et mesures réelles restantes. |
+| J08 | Réconciliation locale fictive intégrée à main ; persistance et intégration à réaliser. |
+| J09 | Indicateurs en lecture seule intégrés à main ; dashboard et alertes à réaliser. |
+| J10 | 20 dossiers fictifs, quota, rollback et restauration testés, fusion #25 (CI push 4/4 PASS) ; n8n isolé 6 cas PASS puis fusion #26 ; contrat HTTP de lecture et recette n8n/SQL en qualification (#27), intégration métier complète, bascule et mesures réelles restantes. |
 
 ## Mise à jour du CV et des preuves
 
