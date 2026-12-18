@@ -68,7 +68,7 @@ def make_message(profile,selection,*,employer,title,reference="",keywords=(),ava
         timing=f"\n\nJe suis disponible à partir de {months[day.month-1]} {day.year}."
     body=(f"Bonjour,\n\nJe souhaite vous présenter ma candidature à votre offre « {title} » chez {employer}. "
           "Mon parcours m'a permis de développer des compétences que je souhaite mettre au service de votre équipe.\n\n"+details+timing+
-          "\n\nJe serais ravi d'échanger avec vous sur les besoins du poste et mon parcours.\n\nCordialement,\n"+profile.name)
+          "\n\nJe serais ravi d'échanger avec vous sur ce poste.\n\nCordialement,\n"+profile.name)
     return ApplicationDraft(subject,body,tuple(f.id for f in facts))
 
 def message_evidence(fact):
@@ -85,9 +85,9 @@ def message_evidence(fact):
             return sentence+" comprend notamment : "+lower_initial(display_text(mission,fact.context))
         return sentence+"."
     if fact.section=="experience" and sep:
-        return f"Chez {prefix}, mes missions comprennent notamment : "+lower_initial(tail)
+        return f"Chez {prefix}, voici quelques-unes de mes missions : "+lower_initial(tail)
     if fact.section=="project" and sep:
-        return f"Le projet {prefix} illustre également mon parcours technique : "+lower_initial(tail)
+        return f"Dans le cadre de {prefix}, mes réalisations comprennent : "+lower_initial(tail)
     if fact.section=="project":
         return "Mes projets techniques comprennent notamment : "+text
     if fact.section=="experience":

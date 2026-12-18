@@ -55,7 +55,9 @@ def _activities(selection,context,wanted):
             "change":"la gestion du change","déploiement":"les déploiements applicatifs",
             "déploiements":"les déploiements applicatifs","automatisation":"l’automatisation",
             "scripting":"le scripting","openshift":"l’utilisation d’OpenShift","iac":"l’Infrastructure as Code",
-            "ci/cd":"les pipelines CI/CD"}
+            "ci/cd":"les pipelines CI/CD",
+            "observabilité":"l’observabilité","observability":"l’observabilité",
+            "sauvegarde":"les sauvegardes","sauvegardes":"les sauvegardes"}
     found={}
     for fact in sorted(selection.facts,key=lambda f:(f.section=="skill",-relevance(f,wanted))):
         if fact.context!=context or fact.section not in {"experience","project","skill"}: continue
@@ -113,7 +115,7 @@ def intro_text(selection,keywords,*,availability=None,contract_types=()):
         if day.isoformat()!=availability: raise ValueError("Invalid availability")
         months=("janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre")
         cdi=any(_normalise(x)=="cdi" for x in contract_types)
-        sentences.append(("Je souhaite poursuivre cette trajectoire en CDI à partir de " if cdi else "Je suis disponible à partir de ")+months[day.month-1]+" "+str(day.year)+".")
+        sentences.append(("Je recherche un CDI à partir de " if cdi else "Je suis disponible à partir de ")+months[day.month-1]+" "+str(day.year)+".")
     return " ".join(sentences)
 
 def skill_label(fact):

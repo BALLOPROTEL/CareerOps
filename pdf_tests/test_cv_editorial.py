@@ -125,6 +125,17 @@ class EditorialTests(unittest.TestCase):
         self.assertEqual(skill_line(extra[1]),"Observabilité : Dynatrace.")
         self.assertNotIn("laboratoire",flat)
 
+    def test_editorial_articles_and_concise_message(self):
+        projects=(
+            Fact("obs-project","project","project","Projet fictif — Observabilité et sauvegardes.",("observabilité","sauvegarde"),"fixture:obs",True),
+        )
+        s=CVSelection(projects,())
+        summary=intro_text(s,["observabilité","sauvegarde"],availability="2027-09-01",contract_types=("CDI",))
+        self.assertIn("l’observabilité et les sauvegardes",summary)
+        self.assertIn("Je recherche un CDI à partir de septembre 2027",summary)
+        self.assertIn("Dans le cadre de Projet fictif",message_evidence(projects[0]))
+        self.assertNotIn("Le projet Projet",message_evidence(projects[0]))
+
     def test_message_keeps_relevant_production_and_normalizes_project(self):
         words=["Linux","incidents","déploiements","changements"]
         s=self.p.select(words,limit=15)
