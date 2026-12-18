@@ -1,0 +1,18 @@
+name: J10 n8n offline gate
+on:
+  pull_request:
+    paths: ['scripts/n8n-ci-fixtures.py', 'scripts/ci-n8n-offline.sh', 'compose.yaml', '.github/workflows/j10-n8n-offline.yml']
+  push:
+    branches: [main]
+    paths: ['scripts/n8n-ci-fixtures.py', 'scripts/ci-n8n-offline.sh', 'compose.yaml', '.github/workflows/j10-n8n-offline.yml']
+permissions:
+  contents: read
+jobs:
+  isolated-n8n:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: bash scripts/ci-n8n-offline.sh
