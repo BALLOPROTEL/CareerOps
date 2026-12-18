@@ -5,7 +5,7 @@ from threading import RLock
 import unicodedata
 from careerops.cv_document import DocumentProfile
 from careerops.cv_facts import CVSelection
-from careerops.cv_editorial import role_parts, employer_key, display_text, intro_text, relevance, skill_label
+from careerops.cv_editorial import role_parts, employer_key, display_text, intro_text, relevance, skill_label, skill_text
 
 LABELS={"experience":"Expérience professionnelle","project":"Projets techniques","education":"Formation","certification":"Certifications","training":"Formations complémentaires","skill":"Compétences","language":"Langues"}
 ORDER=("experience","project","skill","language","certification","training","education")
@@ -17,7 +17,7 @@ _LOCK=RLock()
 class LayoutError(ValueError):
     pass
 
-def render_cv(profile,selection,*,target_title=None,keywords=(),font_dir="/usr/share/fonts/truetype/dejavu"):
+def render_cv(profile,selection,*,target_title=None,keywords=(),availability=None,contract_types=(),font_dir="/usr/share/fonts/truetype/dejavu"):
     """Return PDF bytes for manual review; no file IO except installed fonts, no network.
     Facts must be exact members of the approved document; controlled presentation
     substitutions do not modify the source. No truncation or hidden content.
@@ -87,7 +87,7 @@ def render_cv(profile,selection,*,target_title=None,keywords=(),font_dir="/usr/s
         write(heading,"CareerOpsBold",11.5,15,ACCENT)
         for contact in profile.contact:
             write(contact,"CareerOpsSans",9,12,"#40576B")
-        summary=intro_text(selection,keywords)
+        summary=intro_text(selection,keywords,availability=availability,contract_types=contract_types)
         if summary:
             y-=4
             write(summary,"CareerOpsSans",9.5,12,BODY)
@@ -117,7 +117,10 @@ def render_cv(profile,selection,*,target_title=None,keywords=(),font_dir="/usr/s
                 groups={}
                 for f in facts:
                     groups.setdefault(employer_key(f),[]).append(f)
-                for members in groups.values():
+                ordered_groups=list(groups.values())
+                if section=="project":
+                    ordered_groups.sort(key=lambda members:-max(relevance(f,keywords) for f in members))
+                for members in ordered_groups:
                     anchors=[(f,role_parts(f)) for f in members if role_parts(f) is not None]
                     # Inspect the full approved record, not just the selected subset.
                     full_anchors=[f for f in profile.facts if f.approved and f.section==section
@@ -130,7 +133,7 @@ def render_cv(profile,selection,*,target_title=None,keywords=(),font_dir="/usr/s
                         missions.extend((f,f.text.partition(" — ")[2]) for f in members if f!=anchor)
                         for member,value in sorted(missions,key=lambda item:-relevance(item[0],keywords)):
                             paragraph(value,bullet=True,context=member.context)
-                    elif section=="project" and len(members)>1:
+                    elif section=="project" and all(" — " in f.text for f in members):
                         paragraph(members[0].text.partition(" — ")[0],bold=True)
                         for member in sorted(members,key=lambda f:-relevance(f,keywords)):
                             paragraph(member.text.partition(" — ")[2],bullet=True,context=member.context)
@@ -152,7 +155,7 @@ def render_cv(profile,selection,*,target_title=None,keywords=(),font_dir="/usr/s
                     y-=3
             elif section=="skill":
                 for fact in sorted(facts,key=lambda f:-relevance(f,keywords)):
-                    paragraph(skill_label(fact)+" : "+fact.text,context=fact.context)
+                    paragraph(skill_label(fact)+" : "+skill_text(fact.text,fact.context))
             else:
                 for fact in facts:
                     paragraph(fact.text,context=fact.context)
