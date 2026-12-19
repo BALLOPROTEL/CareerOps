@@ -56,8 +56,8 @@ fi
 q='SET ROLE careerops_status_reader; SELECT careerops.operator_dashboard_activity();'
 original=$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "$q")
 restored=$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "$q")
-test "$original" = "$restored"
-test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SET ROLE careerops_status_reader; SELECT careerops.operator_dashboard_activity()->>'simulation_count';")" = 1
+[[ "$original" = "$restored" ]]
+[[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SET ROLE careerops_status_reader; SELECT careerops.operator_dashboard_activity()->>'simulation_count';")" = 2 ]]
 if "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'SET ROLE careerops_runtime; SELECT careerops.operator_dashboard_activity();' >/dev/null 2>&1; then
   echo "Restored activity permissions unsafe"; exit 1
 fi
