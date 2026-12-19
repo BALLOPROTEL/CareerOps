@@ -1,4 +1,4 @@
-"""Actual n8n -> HTTP -> PostgreSQL status proof in disposable CI only.
+"""Actual n8n -> HTTPS -> PostgreSQL status proof in disposable CI only.
 
 The HTTP server and all generated credentials/workflows are temporary fixtures.
 The API has no write route, and the n8n container receives no DB credential or
@@ -6,7 +6,6 @@ Docker socket. This is not a deployment recipe.
 """
 from base64 import b64encode
 from http.client import HTTPConnection
-from http.server import HTTPServer
 from ipaddress import ip_address, ip_network
 import json
 import os
@@ -18,6 +17,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from time import sleep
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from test_postgres import db, quote, controls, ingest, prepare, reserve
@@ -25,6 +25,8 @@ from careerops.status_http import make_status_handler
 from careerops.dashboard_activity import read_activity
 from careerops.dashboard_service import connection_factory, DB_HOST, build_server
 from careerops.status_repository import make_read_only_scope, STATUS_ROLE
+from careerops.n8n_status_bridge import (BRIDGE_HOST, BRIDGE_ROLE, bridge_connection_factory,
+                                         make_bridge_scope, build_https_bridge)
 
 T = "00000000-0000-4000-8000-000000000011"
 
@@ -73,6 +75,17 @@ class N8nStatusBridgeTests(unittest.TestCase):
                                capture_output=True, text=True, timeout=60)
         self.assertEqual(setup.returncode, 0, "Activity provisioning failed: " + setup.stderr[:1000])
         self.assertEqual(db(f"SELECT count(*) FROM pg_authid WHERE rolname='{STATUS_ROLE}' "
+                            "AND NOT rolcanlogin AND rolpassword IS NULL"), "1")
+        # Separate bridge role, same already-qualified tenant status function.
+        bridge_sql = Path("scripts/provision-n8n-status-reader.sql").read_text()
+        rejected = subprocess.run([*psql, "-v", f"status_tenant={other}"], input=bridge_sql,
+                                  capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(rejected.returncode, 0, "Different tenant must fail")
+        self.assertEqual(db(f"SELECT count(*) FROM pg_roles WHERE rolname='{BRIDGE_ROLE}'"), "0")
+        setup = subprocess.run([*psql, "-v", f"status_tenant={T}"], input=bridge_sql,
+                               capture_output=True, text=True, timeout=60)
+        self.assertEqual(setup.returncode, 0, "Bridge provisioning failed: " + setup.stderr[:1000])
+        self.assertEqual(db(f"SELECT count(*) FROM pg_authid WHERE rolname='{BRIDGE_ROLE}' "
                             "AND NOT rolcanlogin AND rolpassword IS NULL"), "1")
         db(f"INSERT INTO careerops.offers(tenant_id,canonical_key,employer,title) "
            f"SELECT '{T}',encode(sha256(convert_to('activity-fixture-'||i,'UTF8')),'hex'), "
@@ -134,10 +147,11 @@ class N8nStatusBridgeTests(unittest.TestCase):
         subnet = next(ip_network(c["Subnet"]) for c in network["IPAM"]["Config"]
                       if c.get("Subnet") and ip_network(c["Subnet"]).version == 4)
         self.assertTrue(subnet.is_private and ip_address(host) in subnet)
-        rules = (f"local all {STATUS_ROLE} reject\n"
-                 f"hostssl careerops {STATUS_ROLE} {subnet} scram-sha-256\n"
-                 f"host all {STATUS_ROLE} 0.0.0.0/0 reject\n"
-                 f"host all {STATUS_ROLE} ::/0 reject\n")
+        rules = "".join(f"local all {role} reject\n"
+                        f"hostssl careerops {role} {subnet} scram-sha-256\n"
+                        f"host all {role} 0.0.0.0/0 reject\n"
+                        f"host all {role} ::/0 reject\n"
+                        for role in (STATUS_ROLE, BRIDGE_ROLE))
         subprocess.run(["docker", "compose", "-p", "careerops-j02-ci", "exec", "-T",
                         "-u", "postgres", "postgres", "sh", "-ec",
                         'umask 077; { cat; cat "$PGDATA/pg_hba.conf"; } > "$PGDATA/pg_hba.conf.ci"; '
@@ -208,6 +222,45 @@ class N8nStatusBridgeTests(unittest.TestCase):
                 connection.close()
         print("PASS: dedicated SQL identity, tenant-bound status and denied writes/private reads",
               flush=True)
+        # Enable only the disposable bridge identity, after verified TLS.
+        bridge_password = secrets.token_urlsafe(32)
+        self.assertNotEqual(bridge_password, password)
+        setup = subprocess.run(psql,
+            input=f"BEGIN; SET LOCAL password_encryption='scram-sha-256'; "
+                  f"ALTER ROLE {BRIDGE_ROLE} LOGIN PASSWORD '{bridge_password}'; COMMIT;",
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(setup.returncode, 0, "CI bridge login provisioning failed")
+        bridge_connect = bridge_connection_factory(host, ca, bridge_password)
+        bridge_scope = make_bridge_scope(bridge_connect)
+        with bridge_scope() as repository:
+            self.assertTrue(repository.simulation_status()["emergency_stop"])
+            self.assertFalse(hasattr(repository, "dashboard_activity"))
+        bridge_args = {**tls_args, "user": BRIDGE_ROLE, "password": bridge_password}
+        for override in ({"sslmode": "disable"}, {"host": "wrong.internal"},
+                         {"dbname": "postgres"}, {"dbname": "n8n"}, {"password": password}):
+            with self.assertRaises(psycopg2.OperationalError):
+                psycopg2.connect(**{**bridge_args, **override})
+        for statement in (
+            "SELECT careerops.operator_dashboard_activity()",
+            "SELECT * FROM careerops.cv_documents",
+            "SELECT * FROM careerops.profiles",
+            f"SELECT careerops.simulation_status('{T}'::uuid)",
+            f"SELECT careerops.set_controls('{T}'::uuid,false,10)",
+            f"SELECT careerops.reserve_simulation('{T}'::uuid,1::bigint,'{T}'::uuid)",
+            "SET ROLE careerops_status_reader",
+            "SET ROLE careerops_runtime",
+            "CREATE TABLE careerops.unauthorized(id integer)",
+        ):
+            connection = psycopg2.connect(**bridge_args, options="-c default_transaction_read_only=off")
+            try:
+                with connection.cursor() as cursor:
+                    with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                        cursor.execute(statement)
+            finally:
+                connection.rollback()
+                connection.close()
+        print("PASS: distinct n8n SQL identity, verified TLS, dashboard/private reads and writes denied", flush=True)
+
         image = next(line.strip().split()[1] for line in Path("compose.yaml").read_text().splitlines()
                      if line.strip().startswith("image: docker.n8n.io/n8nio/n8n:"))
         digest = image.rsplit("@sha256:", 1)[-1]
@@ -222,28 +275,48 @@ class N8nStatusBridgeTests(unittest.TestCase):
         gateways = [cfg.get("Gateway") for cfg in info["IPAM"]["Config"] if cfg.get("Gateway")]
         gateway = next(g for g in gateways if ip_address(g).version == 4 and ip_address(g).is_private)
 
+        # Dedicated ephemeral HTTPS CA, distinct from PostgreSQL CA.
+        bridge_ca, bridge_ca_key = root / "bridge-ca.crt", root / "bridge-ca.key"
+        bridge_cert, bridge_key, bridge_csr = root / "bridge.crt", root / "bridge.key", root / "bridge.csr"
+        bridge_ext = root / "bridge.ext"
+        bridge_ext.write_text(f"subjectAltName=DNS:{BRIDGE_HOST}\nbasicConstraints=CA:FALSE\n"
+                              "extendedKeyUsage=serverAuth\n")
+        openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                "-subj", "/CN=CareerOps-CI-Bridge-CA", "-keyout", bridge_ca_key, "-out", bridge_ca,
+                "-addext", "basicConstraints=critical,CA:TRUE")
+        openssl("req", "-new", "-newkey", "rsa:2048", "-nodes",
+                "-subj", f"/CN={BRIDGE_HOST}", "-keyout", bridge_key, "-out", bridge_csr)
+        openssl("x509", "-req", "-in", bridge_csr, "-CA", bridge_ca, "-CAkey", bridge_ca_key,
+                "-CAcreateserial", "-days", "1", "-extfile", bridge_ext, "-out", bridge_cert)
+        bridge_ca.chmod(0o644)
         token = secrets.token_urlsafe(32)
         responses = []
-        handler = make_status_handler(scope, token)
 
-        class ObservedHandler(handler):
-            def _json(self, code, payload):
-                responses.append(code)
-                super()._json(code, payload)
+        def observe_handler(scope, secret):
+            handler = make_status_handler(scope, secret)
 
-        server = HTTPServer((gateway, 0), ObservedHandler)
+            class ObservedHandler(handler):
+                def _json(self, code, payload):
+                    responses.append(code)
+                    super()._json(code, payload)
+
+            return ObservedHandler
+
+        with patch("careerops.n8n_status_bridge.make_status_handler", side_effect=observe_handler):
+            server = build_https_bridge(bridge_scope, token, address=gateway,
+                                        cert_file=bridge_cert, key_file=bridge_key)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(server.server_close)
         self.addCleanup(thread.join, 5)
         self.addCleanup(server.shutdown)
 
-        # Reuse the gate already proven by the independent n8n offline CI.
+        # Reuse the gate proven by independent n8n offline CI.
         workflow = runpy.run_path("scripts/n8n-ci-fixtures.py")["workflow"]
-        url = f"http://{gateway}:{server.server_port}/v1/simulation-status"
 
-        def run_case(case, secret, expected_code, allowed):
+        def run_case(case, secret, expected_code, allowed, *, target=BRIDGE_HOST, trusted=True):
             responses.clear()
+            url = f"https://{target}:{server.server_port}/v1/simulation-status"
             fixture = workflow(case, {})
             fetch = fixture["nodes"][1]
             fetch["type"] = "n8n-nodes-base.httpRequest"
@@ -261,9 +334,14 @@ class N8nStatusBridgeTests(unittest.TestCase):
                 # repo or the real profile. Parent temp directory stays 0700.
                 source.chmod(0o644)
                 name = network + "-" + case
+                trust = ["-e", "NODE_EXTRA_CA_CERTS=/fixtures/bridge-ca.crt",
+                         "-v", str(bridge_ca) + ":/fixtures/bridge-ca.crt:ro"] if trusted else []
                 try:
                     result = docker("run", "--rm", "--name", name,
                         "--network", network, "--cap-drop", "ALL",
+                        "--add-host", f"{BRIDGE_HOST}:{gateway}",
+                        "--add-host", f"wrong.internal:{gateway}",
+                        *trust,
                         "--security-opt", "no-new-privileges",
                         "-e", "N8N_DIAGNOSTICS_ENABLED=false",
                         "-e", "N8N_VERSION_NOTIFICATIONS_ENABLED=false",
@@ -280,7 +358,8 @@ class N8nStatusBridgeTests(unittest.TestCase):
                     docker("rm", "-f", name, check=False)
                 logs = result.stdout + result.stderr
                 # Do not log workflow details or generated credential.
-                self.assertEqual(responses, [expected_code], f"{case}: unexpected HTTP responses")
+                self.assertEqual(responses, [] if expected_code is None else [expected_code],
+                                 f"{case}: unexpected HTTP responses")
                 if allowed:
                     self.assertEqual(result.returncode, 0, f"{case}: runtime failed")
                     self.assertTrue("REVIEW_ONLY" in logs, f"{case}: missing review marker")
@@ -288,7 +367,13 @@ class N8nStatusBridgeTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, f"{case}: unexpectedly accepted")
                     if expected_code == 200:
                         self.assertTrue("CAREEROPS_GATE_BLOCKED" in logs, f"{case}: missing block marker")
-                print(f"PASS: n8n -> HTTP -> SQL {case}", flush=True)
+                    if expected_code is None:
+                        # No HTTP request reached the server; require actual TLS
+                        # error evidence, not a workflow import/runtime error.
+                        self.assertTrue(any(marker in logs.lower() for marker in
+                                            ("certificate", "cert_altname", "self signed", "unable to verify", "altname", "tls")),
+                                        f"{case}: no TLS rejection evidence")
+                print(f"PASS: n8n -> HTTPS -> SQL {case}", flush=True)
 
         def reservations():
             return int(db(f"SELECT count(*) FROM careerops.reservations WHERE tenant_id='{T}'"))
@@ -327,6 +412,8 @@ class N8nStatusBridgeTests(unittest.TestCase):
         run_case("allowed", token, 200, True)
         self.assertEqual(reservations(), 0, "read-only review must not consume quota")
         run_case("unauthorized", "invalid-" + secrets.token_urlsafe(32), 401, False)
+        run_case("wronghost", token, None, False, target="wrong.internal")
+        run_case("untrusted", token, None, False, trusted=False)
         self.assertEqual(reservations(), 0)
         # Only the trusted test harness reserves a simulation.
         older_app = prepare(T, ingest(T, "n8n-http-older-application"))
