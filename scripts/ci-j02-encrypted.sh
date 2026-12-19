@@ -63,11 +63,11 @@ if "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d ca
 fi
 echo "PASS: bounded activity projection identical after restore; reader disabled, runtime denied"
 # Bridge identity is independent and restored disabled, with only status EXECUTE.
-test "$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_n8n_status_reader' AND rolcanlogin AND rolpassword IS NOT NULL")" = 1
-test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_n8n_status_reader' AND NOT rolcanlogin AND rolpassword IS NULL")" = 1
-test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT has_database_privilege('careerops_n8n_status_reader','careerops','CONNECT');")" = t
-test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SET ROLE careerops_n8n_status_reader; SELECT careerops.operator_simulation_status()->>'applications_sent';")" = 0
-test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid IN (m.member,m.roleid) WHERE r.rolname='careerops_n8n_status_reader';")" = 0
+[[ "$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_n8n_status_reader' AND rolcanlogin AND rolpassword IS NOT NULL")" = 1 ]]
+[[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_n8n_status_reader' AND NOT rolcanlogin AND rolpassword IS NULL")" = 1 ]]
+[[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT has_database_privilege('careerops_n8n_status_reader','careerops','CONNECT');")" = t ]]
+[[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SET ROLE careerops_n8n_status_reader; SELECT careerops.operator_simulation_status()->>'applications_sent';")" = 0 ]]
+[[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid IN (m.member,m.roleid) WHERE r.rolname='careerops_n8n_status_reader';")" = 0 ]]
 for statement in 'SELECT careerops.operator_dashboard_activity();' 'SELECT * FROM careerops.cv_documents;'; do
   if "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SET ROLE careerops_n8n_status_reader; $statement" >/dev/null 2>&1; then
     echo "Restored bridge permissions unsafe"; exit 1
