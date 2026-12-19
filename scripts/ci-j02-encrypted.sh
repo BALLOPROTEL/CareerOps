@@ -53,7 +53,17 @@ test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres 
 if "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'SET ROLE careerops_status_reader; SELECT * FROM careerops.profiles;' >/dev/null 2>&1; then
   echo "Restored status permissions unsafe"; exit 1
 fi
+q='SET ROLE careerops_status_reader; SELECT careerops.operator_dashboard_activity();'
+original=$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "$q")
+restored=$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "$q")
+[[ "$original" = "$restored" ]]
+[[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SET ROLE careerops_status_reader; SELECT careerops.operator_dashboard_activity()->>'simulation_count';")" = 2 ]]
+if "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'SET ROLE careerops_runtime; SELECT careerops.operator_dashboard_activity();' >/dev/null 2>&1; then
+  echo "Restored activity permissions unsafe"; exit 1
+fi
+echo "PASS: bounded activity projection identical after restore; reader disabled, runtime denied"
 echo "PASS: tenant status ACL restored, reader disabled and no credential restored"
 curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:5678/healthz/readiness
 echo "PASS: encrypted dual database restore, all business rows, n8n fixture, settings, privileges and original readiness"
+
 

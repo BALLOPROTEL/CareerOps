@@ -31,6 +31,16 @@ class StatusRepositoryTests(unittest.TestCase):
         connection.close.assert_called_once_with()
         connection.commit.assert_not_called()
 
+    def test_activity_query_fixed_and_read_only(self):
+        connection, cursor = self.connection()
+        with make_read_only_scope(lambda: connection)() as repository:
+            self.assertEqual(repository.dashboard_activity(), {"mode": "simulation"})
+        self.assertEqual(cursor.execute.call_args_list[-1].args[0],
+                         "SELECT careerops.operator_dashboard_activity()")
+        connection.rollback.assert_called_once_with()
+        connection.commit.assert_not_called()
+        connection.close.assert_called_once_with()
+
     def test_rejects_runtime_owner_autocommit_or_non_readonly_identity(self):
         for kwargs in ({"role": "careerops_runtime"}, {"role": "postgres"},
                        {"autocommit": True}, {"readonly": "off"}):
@@ -63,3 +73,4 @@ class StatusRepositoryTests(unittest.TestCase):
         factory = MagicMock(side_effect=RuntimeError("unavailable"))
         with self.assertRaises(RuntimeError), make_read_only_scope(factory)():
             self.fail("Unavailable connection yielded")
+

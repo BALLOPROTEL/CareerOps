@@ -54,6 +54,22 @@ BEGIN
    END IF;
    GRANT CONNECT ON DATABASE careerops TO careerops_status_reader;
  END IF;
+ IF to_regprocedure('careerops.operator_dashboard_activity()') IS NOT NULL THEN
+   IF to_regprocedure('careerops.operator_simulation_status()') IS NULL
+      OR NOT has_function_privilege('careerops_status_reader','careerops.operator_dashboard_activity()','EXECUTE')
+      OR has_function_privilege('careerops_status_reader','careerops.operator_dashboard_activity()','EXECUTE WITH GRANT OPTION')
+      OR has_function_privilege('careerops_runtime','careerops.operator_dashboard_activity()','EXECUTE')
+      OR NOT EXISTS(SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('careerops.operator_dashboard_activity()')
+          AND p.proowner='careerops_owner'::regrole AND p.prosecdef AND p.provolatile='s' AND p.prorettype='jsonb'::regtype
+          AND cardinality(p.proconfig)=1 AND replace(p.proconfig[1],' ','')='search_path=pg_catalog,careerops')
+      OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='careerops'
+          AND c.relkind IN ('r','p','v','m','f') AND has_table_privilege('careerops_status_reader',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
+      OR EXISTS(SELECT 1 FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace WHERE n.nspname='careerops'
+          AND f.oid NOT IN (to_regprocedure('careerops.operator_simulation_status()'),to_regprocedure('careerops.operator_dashboard_activity()'))
+          AND has_function_privilege('careerops_status_reader',f.oid,'EXECUTE')) THEN
+     RAISE EXCEPTION 'Missing or unsafe restored dashboard activity ACL';
+   END IF;
+ END IF;
 END;
 $restore_status_acl$;
 SQL
@@ -63,4 +79,5 @@ SQL
   echo "PASS: business database restored"
 fi
 echo "Restored into isolated project. n8n NOT started. Inspect/deactivate restored workflows before any restart."
+
 

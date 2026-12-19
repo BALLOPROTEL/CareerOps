@@ -12,6 +12,8 @@ from html import escape
 from http.server import BaseHTTPRequestHandler
 from zoneinfo import ZoneInfo
 
+from careerops.dashboard_activity import (canonical_business_path, navigation, read_activity,
+                                         render_business_document)
 from careerops.dashboard_snapshot import read_dashboard
 
 DASHBOARD_PATH = "/dashboard"
@@ -33,6 +35,7 @@ main{max-width:1248px;margin:0 auto;padding:32px 24px 40px}h1{font-size:clamp(25
 .panels{display:grid;grid-template-columns:1.1fr .9fr;gap:14px;margin-bottom:14px}.panel dl{margin:0}.detail{display:flex;align-items:start;gap:14px;justify-content:space-between;border-top:1px solid var(--line);padding:11px 0;flex-wrap:wrap}.detail:first-of-type{border-top:0;padding-top:0}.detail:last-child{padding-bottom:0}.detail dt{color:var(--sub)}.detail dd{margin:0;font-weight:600;text-align:right}
 .level{font-size:30px;font-weight:720;letter-spacing:-.7px;margin:0 0 10px}.level small{color:var(--sub);font-size:15px;font-weight:500;letter-spacing:0}progress{width:100%;height:13px;accent-color:var(--teal);display:block}.quota-labels{display:flex;justify-content:space-between;color:var(--sub);font-size:12px;margin:8px 0 17px}.hint{font-size:13px;color:var(--sub);line-height:1.5}
 .unknown{color:var(--sub);font-weight:500}.foot{color:var(--sub);margin-top:22px;border-top:1px solid var(--line);padding-top:14px;font-size:12px}.preview{font-weight:600;color:#734626}
+.navigation{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:24px}.navigation a{padding:7px 10px;color:var(--sub);text-decoration:none;border-radius:4px;font-weight:600}.navigation a[aria-current=page]{background:var(--muted);color:var(--teal)}.navigation a:focus-visible,.table-scroll:focus-visible{outline:2px solid var(--teal);outline-offset:2px}.navigation a:hover{text-decoration:underline}.list-panel{margin-bottom:14px}.table-scroll{overflow-x:auto;margin-top:12px}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}th{font-size:13px;color:var(--sub);font-weight:600;background:var(--bg)}td{font-size:14px}tr:last-child td{border-bottom:0}
 @media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){main{padding:24px 15px}header{padding:14px 15px}.grid,.panels{grid-template-columns:1fr}.tile,.panel{padding:15px}.detail dd{text-align:left}.num{font-size:29px}}
 """
@@ -72,6 +75,7 @@ def render_document(snapshot, *, preview=False, observed_at=None, auto_refresh=F
               else "Lecture privée de PostgreSQL à l’ouverture de cette page")
     control = "Bloquées" if not snapshot.simulation_reservations_allowed else "Admissibles en simulation"
     preview_class = "meta preview" if preview else "meta"
+    nav = "" if preview else navigation(DASHBOARD_PATH)
     refresh_meta = ""
     observation = ""
     actions = '<span class="tag">Lecture seule</span>'
@@ -92,7 +96,7 @@ def render_document(snapshot, *, preview=False, observed_at=None, auto_refresh=F
 {refresh_meta}<title>CareerOps AI — Pilotage</title>
 <style>{CSS}</style></head>
 <body><header><div class="brand">CareerOps <strong>AI</strong></div><div class="{preview_class}">{origin}</div></header>
-<main><div class="intro"><div><h1>Dashboard de pilotage</h1>
+<main>{nav}<div class="intro"><div><h1>Dashboard de pilotage</h1>
 <p class="hint">Journée du {day} · Europe/Paris</p>{observation}</div><div class="actions">{actions}</div></div>
 <section class="{banner_class}" role="status"><strong>{title}</strong>{explanation}</section>
 <section class="grid" aria-label="Indicateurs du jour">
@@ -165,7 +169,8 @@ def make_dashboard_handler(repository_scope, password):
             self.close_connection = True
 
         def do_GET(self):
-            if self.path not in (DASHBOARD_PATH, AUTO_REFRESH_PATH):
+            business_path = canonical_business_path(self.path)
+            if self.path not in (DASHBOARD_PATH, AUTO_REFRESH_PATH) and business_path is None:
                 return self._respond(404, "Ressource introuvable")
             auth = self.headers.get_all("Authorization", [])
             if len(auth) != 1 or not compare_digest(auth[0].encode("utf-8"), expected):
@@ -176,8 +181,13 @@ def make_dashboard_handler(repository_scope, password):
             try:
                 with repository_scope() as repository:
                     snapshot = read_dashboard(repository)
-                body = render_document(snapshot, observed_at=datetime.now(ZoneInfo("Europe/Paris")),
-                                       auto_refresh=self.path == AUTO_REFRESH_PATH)
+                    activity = read_activity(repository) if business_path is not None else None
+                observed_at = datetime.now(ZoneInfo("Europe/Paris"))
+                if activity is not None:
+                    body = render_business_document(business_path, activity, snapshot, observed_at, CSS)
+                else:
+                    body = render_document(snapshot, observed_at=observed_at,
+                                           auto_refresh=self.path == AUTO_REFRESH_PATH)
             except Exception:
                 return self._respond(503, "État indisponible — aucune action autorisée")
             return self._respond(200, body, html=True)
@@ -188,3 +198,4 @@ def make_dashboard_handler(repository_scope, password):
         do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = do_HEAD = _unsupported
 
     return DashboardHandler
+
