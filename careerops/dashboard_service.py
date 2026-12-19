@@ -4,18 +4,20 @@ Provisioning TLS, role LOGIN, credentials and process supervision are separate
 operator operations. This service cannot create roles, modify controls or send.
 """
 import argparse
-from http.server import HTTPServer
+from http.server import ThreadingHTTPServer
 from ipaddress import ip_address
 import os
 from pathlib import Path
 import stat
 import struct
+from threading import BoundedSemaphore
 
 from careerops.dashboard_web import make_dashboard_handler
 from careerops.status_repository import make_read_only_scope, STATUS_ROLE
 
 DB_HOST = "careerops-postgres.internal"
 PORT = 8765
+MAX_HTTP_WORKERS = 4
 # Fixed systemd credential directory. No CLI/env-controlled file path.
 CREDENTIAL_DIRECTORY = Path("/run/credentials/careerops-dashboard.service")
 DB_SECRET_NAME = "postgres-password"
@@ -150,11 +152,36 @@ def connection_factory(address, ca_file, password, *, connector=None):
 def build_server(repository_scope, dashboard_secret, *, port=PORT):
     if not isinstance(port, int) or not 0 <= port <= 65535:
         raise ValueError("Invalid port")
-    class BoundedHTTPServer(HTTPServer):
+    class BoundedHTTPServer(ThreadingHTTPServer):
+        # One idle browser connection must not block all operator reads.
+        # Bound worker creation and reject excess sockets before any DB access.
+        daemon_threads = True
+        request_queue_size = 8
+
+        def __init__(self, address, handler):
+            self._worker_slots = BoundedSemaphore(MAX_HTTP_WORKERS)
+            super().__init__(address, handler)
+
         def get_request(self):
             conn, address = super().get_request()
             conn.settimeout(10)
             return conn, address
+
+        def process_request(self, request, client_address):
+            if not self._worker_slots.acquire(blocking=False):
+                self.shutdown_request(request)
+                return
+            try:
+                super().process_request(request, client_address)
+            except BaseException:
+                self._worker_slots.release()
+                raise
+
+        def process_request_thread(self, request, client_address):
+            try:
+                super().process_request_thread(request, client_address)
+            finally:
+                self._worker_slots.release()
 
     return BoundedHTTPServer(("127.0.0.1", port),
                              make_dashboard_handler(repository_scope, dashboard_secret))
