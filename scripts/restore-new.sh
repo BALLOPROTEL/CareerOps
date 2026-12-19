@@ -40,6 +40,7 @@ if [[ -f "$work/careerops.dump" ]]; then
   # Create only the disabled role in this NEW cluster. Never restore LOGIN
   # or the original credential, including when restoring a newer archive.
   "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'CREATE ROLE careerops_status_reader NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;'
+  "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'CREATE ROLE careerops_n8n_status_reader NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;'
   "${dc[@]}" exec -T postgres pg_restore -U postgres -d careerops --exit-on-error < "$work/careerops.dump"
   # pg_restore without --create does not restore database-level ACLs.
   # Recover CONNECT only when the restored wrapper and its grant exist;
@@ -70,12 +71,40 @@ BEGIN
      RAISE EXCEPTION 'Missing or unsafe restored dashboard activity ACL';
    END IF;
  END IF;
+ -- Old archives have no bridge ACL; the placeholder stays disconnected.
+ IF to_regprocedure('careerops.operator_simulation_status()') IS NOT NULL AND
+    EXISTS(SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a
+       WHERE p.oid=to_regprocedure('careerops.operator_simulation_status()')
+       AND a.grantee='careerops_n8n_status_reader'::regrole AND a.privilege_type='EXECUTE') THEN
+   IF NOT has_schema_privilege('careerops_n8n_status_reader','careerops','USAGE')
+      OR has_function_privilege('careerops_n8n_status_reader','careerops.operator_simulation_status()','EXECUTE WITH GRANT OPTION')
+      OR NOT has_function_privilege('careerops_n8n_status_reader','careerops.operator_simulation_status()','EXECUTE')
+      OR NOT EXISTS(SELECT 1 FROM pg_proc p
+         WHERE p.oid=to_regprocedure('careerops.operator_simulation_status()')
+         AND p.proowner='careerops_owner'::regrole AND p.prosecdef AND p.provolatile='s'
+         AND p.prorettype='jsonb'::regtype AND p.pronargs=0
+         AND cardinality(p.proconfig)=1 AND replace(p.proconfig[1],' ','')='search_path=pg_catalog,careerops')
+   THEN RAISE EXCEPTION 'Missing or unsafe restored bridge status ACL'; END IF;
+   GRANT CONNECT ON DATABASE careerops TO careerops_n8n_status_reader;
+ END IF;
+ IF EXISTS(SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid IN (m.member,m.roleid)
+     WHERE r.rolname='careerops_n8n_status_reader')
+ OR has_database_privilege('careerops_n8n_status_reader','careerops','CREATE')
+ OR has_schema_privilege('careerops_n8n_status_reader','careerops','CREATE')
+ OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+     WHERE n.nspname='careerops' AND c.relkind IN ('r','p','v','m','f')
+       AND has_table_privilege('careerops_n8n_status_reader',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
+ OR EXISTS(SELECT 1 FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace
+     WHERE n.nspname='careerops' AND f.oid IS DISTINCT FROM to_regprocedure('careerops.operator_simulation_status()')
+       AND has_function_privilege('careerops_n8n_status_reader',f.oid,'EXECUTE'))
+ THEN RAISE EXCEPTION 'Unsafe restored bridge reader privileges'; END IF;
 END;
 $restore_status_acl$;
 SQL
   versions=$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'SELECT array_agg(version ORDER BY version)::text FROM careerops.schema_migrations')
   [[ "$versions" = "{1}" || "$versions" = "{1,2}" || "$versions" = "{1,2,3}" || "$versions" = "{1,2,3,4}" ]]
   test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_status_reader' AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication AND NOT rolbypassrls AND rolpassword IS NULL")" = 1
+  test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_n8n_status_reader' AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication AND NOT rolbypassrls AND rolpassword IS NULL")" = 1
   echo "PASS: business database restored"
 fi
 echo "Restored into isolated project. n8n NOT started. Inspect/deactivate restored workflows before any restart."
