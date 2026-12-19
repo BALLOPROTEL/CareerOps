@@ -7,7 +7,7 @@ from threading import Thread
 import unittest
 from copy import deepcopy
 
-from careerops.dashboard_activity import PAGES, read_activity
+from careerops.dashboard_activity import PAGES, canonical_business_path, read_activity
 from careerops.dashboard_web import make_dashboard_handler, render_preview
 
 PASSWORD = "fixture_" + "x" * 40
@@ -90,6 +90,14 @@ class ActivityTests(unittest.TestCase):
         activity = self.call('/dashboard/activite')[1]
         self.assertIn('Simulée · non envoyée', activity)
         self.assertIn('Non mesurées', activity)
+
+    def test_canonical_routes_cannot_reflect_request_text(self):
+        for path in PAGES:
+            self.assertEqual(canonical_business_path(path), path)
+            self.assertIsNone(canonical_business_path(path + '" onclick="alert(1)'))
+            self.assertIsNone(canonical_business_path(path + '%22%3E%3Cscript%3E'))
+            self.assertEqual(self.call(path + '%22%3E%3Cscript%3E')[0], 404)
+        self.assertEqual(self.repo.reads, 0)
 
     def test_no_read_for_unauthorized_wrong_path_body_or_write(self):
         for path in PAGES:
