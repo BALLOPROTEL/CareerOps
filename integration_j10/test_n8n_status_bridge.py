@@ -329,7 +329,9 @@ class N8nStatusBridgeTests(unittest.TestCase):
         run_case("unauthorized", "invalid-" + secrets.token_urlsafe(32), 401, False)
         self.assertEqual(reservations(), 0)
         # Only the trusted test harness reserves a simulation.
+        older_app = prepare(T, ingest(T, "n8n-http-older-application"))
         app = prepare(T, ingest(T, "n8n-http-quota"))
+        self.assertLess(older_app, app)
         self.assertEqual(reserve(T, app), "simulated")
         dashboard(1, "Quota de simulation épuisé")
         run_case("quota", token, 200, False)
@@ -345,6 +347,20 @@ class N8nStatusBridgeTests(unittest.TestCase):
             self.assertEqual(observed["artifact_count"], 1)
             self.assertEqual(observed["simulation_count"], 1)
             self.assertNotIn("PRIVATE-MESSAGE-FIXTURE", json.dumps(observed))
+        # Exercise a late document and ledger event for an earlier application ID.
+        # Trusted disposable test harness alone adjusts its synthetic daily limit.
+        controls(T, False, 2)
+        self.assertEqual(reserve(T, older_app), "simulated")
+        db(f"SELECT careerops.store_cv_artifacts('{T}',{older_app},1,1,'[\"fixture\"]'::jsonb,"
+           "convert_to('%PDF-1.0 fixture','UTF8'),'PRIVATE-MESSAGE-FIXTURE')", runtime=True)
+        older_reservation = db(f"SELECT request_id FROM careerops.reservations WHERE tenant_id='{T}' AND application_id={older_app}")
+        db(f"SELECT careerops.record_simulated_delivery('{T}',{older_app},'{older_reservation}',1)", runtime=True)
+        with scope() as repository:
+            observed = read_activity(repository)
+            self.assertEqual(observed["artifact_count"], 2)
+            self.assertEqual(observed["simulation_count"], 2)
+            self.assertEqual([x["application_id"] for x in observed["artifacts"]], [older_app, app])
+            self.assertEqual([x["application_id"] for x in observed["simulations"]], [older_app, app])
         for path, label in (("offres", "Offres"), ("candidatures", "Candidatures"),
                             ("documents", "Documents"), ("activite", "Activité")):
             conn = HTTPConnection("127.0.0.1", dashboard_server.server_port, timeout=10)
@@ -358,7 +374,7 @@ class N8nStatusBridgeTests(unittest.TestCase):
                 self.assertNotIn("OUTSIDE-TENANT-FIXTURE", page)
             finally:
                 conn.close()
-        self.assertEqual(reservations(), 1)
+        self.assertEqual(reservations(), 2)
         print("PASS: bounded tenant business projection, four authenticated pages, no private payload or extra reservation", flush=True)
         print("PASS: authenticated dashboard -> dedicated SQL, stopped/allowed/quota, zero extra reservations", flush=True)
         controls(T, True, 1)
