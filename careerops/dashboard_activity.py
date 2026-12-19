@@ -84,6 +84,21 @@ def read_activity(repository):
     return raw
 
 
+def canonical_business_path(request_path):
+    """Select a server-owned constant; never reflect a request string in HTML."""
+    match request_path:
+        case "/dashboard/offres":
+            return "/dashboard/offres"
+        case "/dashboard/candidatures":
+            return "/dashboard/candidatures"
+        case "/dashboard/documents":
+            return "/dashboard/documents"
+        case "/dashboard/activite":
+            return "/dashboard/activite"
+        case _:
+            return None
+
+
 def navigation(active):
     pages = {"/dashboard": "Vue d’ensemble", **PAGES}
     links = []
@@ -151,7 +166,8 @@ _RENDERERS = {"/dashboard/offres": _offers, "/dashboard/candidatures": _applicat
 
 
 def render_business_document(path, data, snapshot, observed_at, css):
-    title = PAGES[path]
+    title = escape(PAGES[path])
+    refresh_path = escape(path, quote=True)
     content = _RENDERERS[path](data)
     timestamp = observed_at.astimezone(ZoneInfo("Europe/Paris"))
     stop = ("Arrêt d’urgence actif · réservations bloquées" if snapshot.emergency_stop
@@ -162,6 +178,6 @@ def render_business_document(path, data, snapshot, observed_at, css):
 <body><header><div class="brand">CareerOps <strong>AI</strong></div><div class="meta">Données métier privées · PostgreSQL</div></header>
 <main>{navigation(path)}<div class="intro"><div><h1>{title}</h1>
 <p class="hint">Dernière lecture réussie : <time datetime="{timestamp.isoformat(timespec='seconds')}">{timestamp.strftime('%d/%m/%Y · %H:%M:%S')} (Paris)</time></p></div>
-<div class="actions"><span class="tag">Lecture seule</span><a class="refresh-link" href="{path}">Actualiser</a></div></div>
+<div class="actions"><span class="tag">Lecture seule</span><a class="refresh-link" href="{refresh_path}">Actualiser</a></div></div>
 <section class="notice" role="status"><strong>{stop}</strong>Aucun envoi réel autorisé.</section>
 {content}<footer class="foot">CareerOps AI — pilote technique en simulation. Hors automatisation ChatGPT existante. Aucune modification possible depuis cette interface.</footer></main></body></html>'''
