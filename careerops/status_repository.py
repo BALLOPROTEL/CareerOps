@@ -23,6 +23,15 @@ class _ReadOnlyStatus:
         return row[0]
 
 
+    def dashboard_activity(self):
+        with self._connection.cursor() as cursor:
+            cursor.execute("SELECT careerops.operator_dashboard_activity()")
+            row = cursor.fetchone()
+        if row is None:
+            raise ValueError("Missing dashboard activity")
+        return row[0]
+
+
 def make_read_only_scope(connect):
     """Provide one bounded read-only transaction and connection per request."""
     @contextmanager
@@ -51,3 +60,4 @@ def make_read_only_scope(connect):
             finally:
                 connection.close()
     return scope
+
