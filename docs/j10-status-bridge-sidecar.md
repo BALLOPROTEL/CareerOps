@@ -40,8 +40,12 @@ lecture seule ; l'observation du statut n'autorise jamais une réservation.
 
 ## Image et CI
 
-La CI résout le tag Alpine officiel en digest, puis build avec ce digest
-exact et contexte minimal explicitement listé. Les versions APK effectivement
+La première CI a résolu le tag Alpine 3.25.1 en digest officiel ; le
+Dockerfile et le build fixent désormais ce digest exact et un contexte minimal
+explicitement listé. Le premier scan 35 paquets (Python 3.14, psycopg2 2.9.13)
+a passé le seuil HIGH/CRITICAL ; le smoke a refusé la CA de fixture faute
+de keyUsage. La CA et le certificat de fixture sont corrigés pour validation
+X.509 stricte, sans assouplissement TLS ni autorisation de déploiement. Les versions APK effectivement
 installées, la provenance, l'empreinte du code, l'ID de l'image et le tar
 sont conservés ; la résolution des packages n'est pas déterministe entre
 deux builds. Le tar qualifié est l'unique artefact prévu pour une recette

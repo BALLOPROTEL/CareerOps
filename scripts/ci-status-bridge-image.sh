@@ -6,31 +6,31 @@ umask 077
 [[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ ]]
 [[ "$#" = 0 ]]
 image=careerops-status-bridge:ci
-base_tag=docker.io/library/alpine:3.25.1
+base=docker.io/library/alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 scanner=ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 root=$(mktemp -d)
 out="$PWD/bridge-image-artifact"
 [[ ! -e "$out" && ! -L "$out" ]]
 trap 'rm -rf -- "$root"' EXIT
 mkdir -m 700 "$out" "$root/careerops"
-# Resolve the official tag, then BUILD ONLY with the exact returned manifest digest.
-# Include the digest, installed APK inventory, architecture and exact saved image
-# ID in the artifact; never rebuild a different image on the VPS.
-docker pull --platform linux/amd64 "$base_tag"
-base=$(docker image inspect "$base_tag" --format '{{json .RepoDigests}}' | python3 -c 'import json,re,sys; v=[x for x in json.load(sys.stdin) if re.fullmatch(r"(?:docker.io/library/|library/)?alpine@sha256:[0-9a-f]{64}",x)]; assert len(v)==1; print("docker.io/library/"+v[0].split("/")[-1])')
+# Exact official digest observed in the initial successful build (19 Dec 2026).
+# Packages are resolved from signed release repos; archive retention, not rebuild,
+# is the qualified deployment input.
 [[ "$base" =~ ^docker\.io/library/alpine@sha256:[0-9a-f]{64}$ ]]
+docker pull --platform linux/amd64 "$base"
 cp infra/status-bridge/Dockerfile "$root/Dockerfile"
+grep -Fx "FROM docker.io/library/alpine:3.25.1@${base#*@}" "$root/Dockerfile"
 # Never pass a repo tree, dotfiles, .env, private profile or build secret as context.
 for m in dashboard_activity dashboard_service dashboard_snapshot dashboard_web n8n_status_bridge status_http status_repository n8n_status_bridge_service; do
   install -m 644 "careerops/$m.py" "$root/careerops/$m.py"
 done
 sha256sum "$root/Dockerfile" "$root/careerops/"*.py | sed "s|$root/||" > "$out/source.sha256"
-docker build --platform linux/amd64 --build-arg "BASE_IMAGE=$base" --tag "$image" "$root"
+docker build --platform linux/amd64 --tag "$image" "$root"
 image_id=$(docker image inspect --format '{{.Id}}' "$image")
 [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
 [[ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/amd64 ]]
 [[ "$(docker image inspect --format '{{.Config.User}}' "$image")" = 10001:10001 ]]
-docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint /sbin/apk "$image" info -v > "$out/apk-inventory.txt"
+docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint /sbin/apk "$image" --no-network info -v > "$out/apk-inventory.txt"
 grep -q '^py3-psycopg2-' "$out/apk-inventory.txt"
 grep -q '^python3-' "$out/apk-inventory.txt"
 docker image save --output "$out/image.tar" "$image"

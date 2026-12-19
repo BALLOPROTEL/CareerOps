@@ -36,10 +36,11 @@ app_created=1
 docker network create --internal --subnet 172.30.241.0/28 --label "$label" "$db"
 db_created=1
 mkdir "$root/cred"
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=CI synthetic bridge CA' -keyout "$root/ca.key" -out "$root/ca.crt" -addext basicConstraints=critical,CA:TRUE >/dev/null 2>&1
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=CI synthetic bridge CA' -keyout "$root/ca.key" -out "$root/ca.crt" -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign -addext subjectKeyIdentifier=hash >/dev/null 2>&1
 openssl req -new -newkey rsa:2048 -nodes -subj '/CN=careerops-n8n-bridge.internal' -keyout "$root/cred/https-key.pem" -out "$root/server.csr" >/dev/null 2>&1
-printf '%s\n' 'subjectAltName=DNS:careerops-n8n-bridge.internal' 'basicConstraints=CA:FALSE' 'extendedKeyUsage=serverAuth' > "$root/ext"
+printf '%s\n' 'subjectAltName=DNS:careerops-n8n-bridge.internal' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature,keyEncipherment' 'extendedKeyUsage=serverAuth' 'subjectKeyIdentifier=hash' 'authorityKeyIdentifier=keyid,issuer' > "$root/ext"
 openssl x509 -req -in "$root/server.csr" -CA "$root/ca.crt" -CAkey "$root/ca.key" -CAcreateserial -days 1 -extfile "$root/ext" -out "$root/cred/https-cert.pem" >/dev/null 2>&1
+openssl verify -x509_strict -purpose sslserver -verify_hostname careerops-n8n-bridge.internal -CAfile "$root/ca.crt" "$root/cred/https-cert.pem"
 cp "$root/ca.crt" "$root/cred/postgres-ca.pem"
 # Public synthetic strings and an unused DB address; never any live credentials.
 printf '%s' 'fixture_postgres_public_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' > "$root/cred/postgres-password"
