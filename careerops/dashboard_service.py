@@ -9,6 +9,7 @@ from ipaddress import ip_address
 import os
 from pathlib import Path
 import stat
+import struct
 
 from careerops.dashboard_web import make_dashboard_handler
 from careerops.status_repository import make_read_only_scope, STATUS_ROLE
@@ -30,12 +31,58 @@ def private_ipv4(addr):
     return first == 10 or (first == 172 and 16 <= second <= 31) or (first == 192 and second == 168)
 
 
+def _service_only_access(fd, info, *, directory=False):
+    """Check traditional private modes or the exact systemd Linux ACL.
+
+    Since systemd 254, the apparent group bits can represent an ACL mask,
+    not access for the owning group. Accept that exception only for a
+    root-owned, read-only credential mount with an ACL granting this UID
+    alone access. Unknown or additional ACL entries fail closed.
+    """
+    mode = stat.S_IMODE(info.st_mode)
+    uid = os.geteuid()
+    kind = stat.S_ISDIR if directory else stat.S_ISREG
+    if not kind(info.st_mode) or info.st_uid not in (0, uid):
+        return False
+    if mode & 0o7007 or mode & 0o020:
+        return False
+    if not directory and mode & 0o111:
+        return False
+    mask = (mode >> 3) & 7
+    if not mask:
+        return True
+    allowed = (1, 5) if directory else (4,)
+    if uid == 0 or info.st_uid != 0 or mask not in allowed:
+        return False
+    try:
+        # Linux POSIX ACL xattr v2: header and canonical entries. An exact
+        # match excludes all named groups, other users and owning-group access.
+        undefined = 0xFFFFFFFF
+        expected = struct.pack("<I", 2) + b"".join(
+            struct.pack("<HHI", tag, perm, identity)
+            for tag, perm, identity in (
+                (0x01, (mode >> 6) & 7, undefined),  # owner
+                (0x02, mask, uid),                  # named service UID only
+                (0x04, 0, undefined),             # owning group
+                (0x10, mask, undefined),          # mask
+                (0x20, 0, undefined),             # other
+            )
+        )
+        return bool(os.fstatvfs(fd).f_flag & os.ST_RDONLY) and (
+            os.getxattr(fd, "system.posix_acl_access") == expected
+        )
+    except OSError:
+        return False
+
+
 def credential_directory_fd():
     fd = os.open(CREDENTIAL_DIRECTORY, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    info = os.fstat(fd)
-    if info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022:
+    try:
+        if not _service_only_access(fd, os.fstat(fd), directory=True):
+            raise ValueError("Trusted private credential directory required")
+    except BaseException:
         os.close(fd)
-        raise ValueError("Trusted credential directory required")
+        raise
     return fd
 
 
@@ -48,10 +95,8 @@ def read_secret(name):
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+            if not _service_only_access(stream.fileno(), info):
                 raise ValueError("Private credential file required")
-            if info.st_uid not in (os.geteuid(), 0):
-                raise ValueError("Unexpected credential owner")
             raw = stream.read(130)
     finally:
         os.close(directory)
@@ -64,9 +109,15 @@ def read_secret(name):
 def trusted_ca_path():
     directory = credential_directory_fd()
     try:
-        info = os.stat(CA_NAME, dir_fd=directory, follow_symlinks=False)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022:
-            raise ValueError("Trusted CA credential required")
+        try:
+            fd = os.open(CA_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        except OSError as exc:
+            raise ValueError("Trusted CA credential required") from exc
+        try:
+            if not _service_only_access(fd, os.fstat(fd)):
+                raise ValueError("Trusted CA credential required")
+        finally:
+            os.close(fd)
     finally:
         os.close(directory)
     # Managed credential mount is read-only for the service; libpq opens CA.
