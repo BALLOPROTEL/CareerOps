@@ -62,6 +62,18 @@ if "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d ca
   echo "Restored activity permissions unsafe"; exit 1
 fi
 echo "PASS: bounded activity projection identical after restore; reader disabled, runtime denied"
+# Bridge identity is independent and restored disabled, with only status EXECUTE.
+[[ "$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_n8n_status_reader' AND rolcanlogin AND rolpassword IS NOT NULL")" = 1 ]]
+[[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_n8n_status_reader' AND NOT rolcanlogin AND rolpassword IS NULL")" = 1 ]]
+[[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT has_database_privilege('careerops_n8n_status_reader','careerops','CONNECT');")" = t ]]
+[[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SET ROLE careerops_n8n_status_reader; SELECT careerops.operator_simulation_status()->>'applications_sent';")" = 0 ]]
+[[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid IN (m.member,m.roleid) WHERE r.rolname='careerops_n8n_status_reader';")" = 0 ]]
+for statement in 'SELECT careerops.operator_dashboard_activity();' 'SELECT * FROM careerops.cv_documents;'; do
+  if "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SET ROLE careerops_n8n_status_reader; $statement" >/dev/null 2>&1; then
+    echo "Restored bridge permissions unsafe"; exit 1
+  fi
+done
+echo "PASS: independent n8n bridge ACL restored; NOLOGIN, no credential, dashboard and private data denied"
 echo "PASS: tenant status ACL restored, reader disabled and no credential restored"
 curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:5678/healthz/readiness
 echo "PASS: encrypted dual database restore, all business rows, n8n fixture, settings, privileges and original readiness"

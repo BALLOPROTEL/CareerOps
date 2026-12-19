@@ -1,6 +1,6 @@
 # J10 — frontière HTTP de lecture et recette n8n/SQL
 
-**Qualification CI uniquement**, pas un service déployé. Ce lot relie le gate n8n
+**Qualification CI uniquement**, pas un service déployé. La tranche HTTPS et identité distincte ci-dessous est proposée et doit passer la CI. Ce lot relie le gate n8n
 déjà testé à l'état PostgreSQL réel d'un tenant fictif du projet isolé
 `careerops-j02-ci`.
 
@@ -38,3 +38,14 @@ déjà testé à l'état PostgreSQL réel d'un tenant fictif du projet isolé
   opérateur. Les décisions et réservations doivent toujours être revalidées
   atomiquement en PostgreSQL ; le flux n8n ne peut pas autoriser lui-même un envoi.
 
+
+
+## Tranche suivante — HTTPS et identité de lecture n8n distincte
+
+Le service dashboard #39 est qualifié sur le VPS selon le journal opérateur du 19 décembre (138 sondes HTTP conformes, concurrence/saturation/reprise PASS, restauration externe #38 qualifiée, arrêt actif et zéro envoi). La prochaine intégration ne réutilise ni son mot de passe PostgreSQL ni son secret HTTP.
+
+- Identité SQL `careerops_n8n_status_reader` provisionnée par un script additif NOLOGIN sans secret, sans appartenance, sur schéma 004 et tenant arrêté. Il vérifie la définition du wrapper existant `operator_simulation_status()` liée exactement au tenant, et accorde seulement CONNECT, USAGE et EXECUTE de ce wrapper. Aucun droit sur l'activité dashboard, les profils, les documents, les réservations ou les actions. Toute identité préexistante doit être réconciliée, jamais écrasée.
+- `careerops/n8n_status_bridge.py` : connexion PostgreSQL TLS verify-full à rôle fixe, lecture seule et bornée, rollback et fermeture systématiques. Réponse JSON limitée à six champs. Le serveur HTTPS impose IPv4 privé/loopback, TLS 1.2 minimum et quatre workers (queue 8), y compris les handshakes. Saturation : fermeture sans lecture SQL. Pas de point d'entrée de déploiement, aucun port publié.
+- La preuve CI remplace le pont HTTP synthétique par HTTPS sur un réseau Docker interne éphémère, certificat au nom dédié et CA distincte de celle de PostgreSQL. Le conteneur n8n ne reçoit que le certificat public de confiance et le token fictif éphémère, ni clé privée ni credential DB. Il doit bloquer mauvais nom, CA absente, mauvais token, stop actif et quota épuisé ; une simulation admissible autorise seulement REVIEW_ONLY, aucune réservation ou soumission. Les refus TLS doivent être constatés avant tout appel HTTP au handler.
+- L'outil de restauration qualifie un rôle inerte supplémentaire sans LOGIN ni mot de passe. Les archives antérieures gardent ce rôle sans CONNECT ; seules les ACL explicites d'une archive contenant le grant sûr rétablissent CONNECT. Les tests de sauvegarde/restauration comparent les données et refusent les droits dashboard et privés.
+- Avant déploiement sur le VPS : recette sur une copie isolée (données fictives, aucune exécution des workflows restaurés), topologie réseau dédiée, destination et egress restreints, credentials système privés/rotation, CA et règles HBA spécifiques, rollback, sauvegarde externe et restauration, contrôles opérateur propres au pont. La baseline métier et WF00 ne changent pas ici ; aucun workflow métier actif ni modification de l'automatisation ChatGPT.
