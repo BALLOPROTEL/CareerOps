@@ -1,6 +1,8 @@
 """Wire-level tests with disposable data and no outside network."""
 from base64 import b64encode
 from contextlib import nullcontext
+from datetime import datetime
+import re
 from http.client import HTTPConnection
 from http.server import HTTPServer
 from threading import Thread
@@ -63,6 +65,43 @@ class DashboardWebTests(unittest.TestCase):
             self.assertNotIn(forbidden, page)
         self.assertEqual(self.repo.reads, 1)
 
+    def test_refresh_is_opt_in_and_each_read_is_fresh(self):
+        code, page, _ = self.call()
+        self.assertEqual(code, 200)
+        self.assertIn("Dernière lecture réussie", page)
+        timestamp = re.search(r'<time datetime="([^"]+)">', page).group(1)
+        self.assertIsNotNone(datetime.fromisoformat(timestamp).utcoffset())
+        self.assertIn('href="/dashboard?refresh=30"', page)
+        self.assertNotIn('http-equiv="refresh"', page)
+
+        # Only the disposable repository changes; both routes are read-only.
+        self.repo.raw.update(simulated_today=3)
+        code, page, _ = self.call(path="/dashboard?refresh=30")
+        self.assertEqual(code, 200)
+        self.assertIn('http-equiv="refresh" content="30"', page)
+        self.assertIn('data-metric="remaining">7', page)
+        self.assertIn("Arrêter l’actualisation auto", page)
+        self.assertIn('href="/dashboard"', page)
+        self.assertIn("Arrêt d’urgence actif", page)
+        self.assertEqual(self.repo.reads, 2)
+
+        self.repo.raw = RuntimeError("private data")
+        code, page, _ = self.call(path="/dashboard?refresh=30")
+        self.assertEqual(code, 503)
+        self.assertEqual(page, "État indisponible — aucune action autorisée")
+        self.assertEqual(self.repo.reads, 3)
+
+    def test_auto_refresh_route_has_identical_security(self):
+        path = "/dashboard?refresh=30"
+        self.assertEqual(self.call(path=path, auth=None)[0], 401)
+        self.assertEqual(self.call(path=path, method="POST", body="{}")[0], 405)
+        self.assertEqual(self.call(path=path, body="{}")[0], 400)
+        for rejected in ("/dashboard?refresh=0", "/dashboard?refresh=1",
+                         "/dashboard?refresh=30&tenant=other", "/dashboard?refresh=30&refresh=30",
+                         "/dashboard?tenant=other", "/dashboard?refresh=300"):
+            self.assertEqual(self.call(path=rejected)[0], 404)
+        self.assertEqual(self.repo.reads, 0)
+
     def test_quota_and_above_limit(self):
         for used, remains in ((1, 9), (10, 0), (12, 0)):
             self.repo.raw.update(emergency_stop=False, simulated_today=used)
@@ -109,6 +148,9 @@ class DashboardWebTests(unittest.TestCase):
         page = render_preview(STATUS)
         self.assertIn("Aperçu hors connexion", page)
         self.assertIn("pas de connexion en direct au VPS", page)
+        self.assertNotIn("Dernière lecture réussie", page)
+        self.assertNotIn('http-equiv="refresh"', page)
+        self.assertNotIn('href="/dashboard', page)
         self.assertIn("Non mesuré", page)
 
     def test_weak_password_rejected(self):
