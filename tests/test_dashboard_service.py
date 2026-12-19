@@ -1,4 +1,9 @@
+from base64 import b64encode
 from contextlib import nullcontext
+from http.client import HTTPConnection
+from queue import Queue
+import socket
+from threading import Thread
 import os
 import stat
 import struct
@@ -10,7 +15,7 @@ from unittest.mock import MagicMock, patch
 from ipaddress import ip_address
 from careerops.dashboard_service import (connection_factory, read_secret, build_server, DB_HOST,
     STATUS_ROLE, DB_SECRET_NAME, DASHBOARD_SECRET_NAME, CA_NAME, trusted_ca_path, private_ipv4,
-    _service_only_access)
+    _service_only_access, MAX_HTTP_WORKERS)
 
 SECRET = "fixture_" + "x" * 40
 
@@ -147,3 +152,79 @@ class ServiceTests(unittest.TestCase):
     def test_server_is_loopback_only(self):
         with build_server(lambda: nullcontext(None), SECRET, port=0) as server:
             self.assertEqual(server.server_address[0], "127.0.0.1")
+
+
+class ConcurrentServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.repository = MagicMock()
+        self.repository.simulation_status.return_value = {
+            "mode": "simulation", "quota_day": "2026-12-19",
+            "emergency_stop": True, "daily_limit": 10,
+            "simulated_today": 0, "applications_sent": 0,
+        }
+        self.scope = MagicMock(side_effect=lambda: nullcontext(self.repository))
+        self.server = build_server(self.scope, SECRET, port=0)
+        self.accepted = Queue()
+        self.released = Queue()
+        dispatch = self.server.process_request
+        handle = self.server.process_request_thread
+
+        def observe_dispatch(request, address):
+            dispatch(request, address)
+            self.accepted.put(address)
+
+        def observe_handle(request, address):
+            try:
+                handle(request, address)
+            finally:
+                self.released.put(address)
+
+        self.server.process_request = observe_dispatch
+        self.server.process_request_thread = observe_handle
+        thread = Thread(target=self.server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(thread.join, 3)
+        self.addCleanup(self.server.shutdown)
+
+    def idle_connection(self):
+        sock = socket.create_connection(self.server.server_address, timeout=2)
+        self.addCleanup(sock.close)
+        self.assertEqual(self.accepted.get(timeout=2), sock.getsockname())
+        return sock
+
+    def request(self, auth):
+        conn = HTTPConnection(*self.server.server_address, timeout=2)
+        try:
+            conn.request("GET", "/dashboard", headers={"Authorization": auth})
+            response = conn.getresponse()
+            self.assertEqual(response.getheader("Cache-Control"), "no-store")
+            return response.status, response.read()
+        finally:
+            conn.close()
+
+    def test_idle_socket_does_not_block_authenticated_or_denied_reads(self):
+        idle = self.idle_connection()
+        self.assertEqual(self.request("Basic invalid")[0], 401)
+        self.scope.assert_not_called()
+        auth = "Basic " + b64encode(("operator:" + SECRET).encode()).decode()
+        code, page = self.request(auth)
+        self.assertEqual(code, 200)
+        self.assertIn(b'data-metric="sent">0', page)
+        self.scope.assert_called_once_with()
+        idle.close()
+
+    def test_saturated_workers_reject_excess_and_recover(self):
+        self.assertEqual(MAX_HTTP_WORKERS, 4)
+        idle = [self.idle_connection() for _ in range(MAX_HTTP_WORKERS)]
+        excess = self.idle_connection()
+        try:
+            self.assertEqual(excess.recv(1), b"")
+        except ConnectionResetError:
+            pass  # Both orderly close and reset deny excess sockets.
+        self.scope.assert_not_called()
+        first = idle[0].getsockname()
+        idle[0].close()
+        self.assertEqual(self.released.get(timeout=2), first)
+        self.assertEqual(self.request("Basic invalid")[0], 401)
+        self.scope.assert_not_called()
