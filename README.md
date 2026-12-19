@@ -2,7 +2,7 @@
 
 Plateforme personnelle d'automatisation de recherche d'emploi : qualification des offres, CV personnalisés, candidature, suivi et réponses courantes aux recruteurs.
 
-**État au 19 décembre 2026 : pilote technique déployé sur VPS, mode simulation uniquement, arrêt d’urgence actif.** Le schéma métier 004 et le dashboard opérateur privé en lecture seule sont déployés et qualifiés techniquement ; le dashboard reste volontairement sans démarrage automatique. La recette navigateur via tunnel SSH et l’orchestration métier n8n restent à qualifier. Aucun connecteur réel activé, aucun envoi réel depuis ce projet. Voir [état vérifié et règles de mise à jour du portefeuille](docs/project-status.md).
+**État au 19 décembre 2026 : pilote technique déployé sur VPS, mode simulation uniquement, arrêt d’urgence actif.** Le schéma métier 004 et le dashboard opérateur privé en lecture seule sont déployés et qualifiés techniquement ; le dashboard reste volontairement sans démarrage automatique. La recette navigateur Windows via tunnel SSH est confirmée (19 décembre) ; l'actualisation automatique de l'interface et l’orchestration métier n8n restent à qualifier sur le VPS. Aucun connecteur réel activé, aucun envoi réel depuis ce projet. Voir [état vérifié et règles de mise à jour du portefeuille](docs/project-status.md).
 
 ## Objectifs
 - 10 candidatures pertinentes par jour, priorité aux annonces ouvertes ; spontanées en complément.
