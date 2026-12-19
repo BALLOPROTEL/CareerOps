@@ -34,28 +34,38 @@ def _timestamp(value):
     return value
 
 
+def _positive_id(value):
+    return type(value) is int and 1 <= value <= 9223372036854775807
+
+
+def _offer_label(value):
+    return isinstance(value, str) and 1 <= len(value) <= 250
+
+
+def _valid_date(value):
+    _timestamp(value)
+    return True
+
+
+def _valid_channel(value):
+    return isinstance(value, str) and value in CHANNEL_LABEL
+
+
 def _validate_row(kind, row, fields):
     if not isinstance(row, dict) or set(row) != fields:
         raise ValueError("Invalid activity row")
-    for key, value in row.items():
-        if key in {"id", "application_id", "version", "documentary_version"}:
-            if type(value) is not int or not 1 <= value <= 9223372036854775807:
-                raise ValueError("Invalid activity identifier")
-        elif key in {"employer", "title"}:
-            if not isinstance(value, str) or not 1 <= len(value) <= 250:
-                raise ValueError("Invalid offer label")
-        elif key in {"created_at", "recorded_at"}:
-            _timestamp(value)
-        elif key == "approved":
-            if type(value) is not bool:
-                raise ValueError("Invalid approval state")
-        elif key == "channel":
-            if not isinstance(value, str) or value not in CHANNEL_LABEL:
-                raise ValueError("Invalid application channel")
-        elif key == "status":
-            allowed = {"simulated_not_sent"} if kind == "simulations" else STATUS_LABEL
-            if not isinstance(value, str) or value not in allowed:
-                raise ValueError("Unexpected application status")
+    allowed = {"simulated_not_sent"} if kind == "simulations" else STATUS_LABEL
+    validators = {
+        "id": _positive_id, "application_id": _positive_id,
+        "version": _positive_id, "documentary_version": _positive_id,
+        "employer": _offer_label, "title": _offer_label,
+        "created_at": _valid_date, "recorded_at": _valid_date,
+        "approved": lambda value: type(value) is bool,
+        "channel": _valid_channel,
+        "status": lambda value: isinstance(value, str) and value in allowed,
+    }
+    if any(not validators[key](value) for key, value in row.items()):
+        raise ValueError("Invalid activity value")
 
 
 def read_activity(repository):
