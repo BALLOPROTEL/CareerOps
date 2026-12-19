@@ -12,7 +12,8 @@ from html import escape
 from http.server import BaseHTTPRequestHandler
 from zoneinfo import ZoneInfo
 
-from careerops.dashboard_activity import PAGES, navigation, read_activity, render_business_document
+from careerops.dashboard_activity import (canonical_business_path, navigation, read_activity,
+                                         render_business_document)
 from careerops.dashboard_snapshot import read_dashboard
 
 DASHBOARD_PATH = "/dashboard"
@@ -168,7 +169,8 @@ def make_dashboard_handler(repository_scope, password):
             self.close_connection = True
 
         def do_GET(self):
-            if self.path not in (DASHBOARD_PATH, AUTO_REFRESH_PATH) and self.path not in PAGES:
+            business_path = canonical_business_path(self.path)
+            if self.path not in (DASHBOARD_PATH, AUTO_REFRESH_PATH) and business_path is None:
                 return self._respond(404, "Ressource introuvable")
             auth = self.headers.get_all("Authorization", [])
             if len(auth) != 1 or not compare_digest(auth[0].encode("utf-8"), expected):
@@ -179,10 +181,10 @@ def make_dashboard_handler(repository_scope, password):
             try:
                 with repository_scope() as repository:
                     snapshot = read_dashboard(repository)
-                    activity = read_activity(repository) if self.path in PAGES else None
+                    activity = read_activity(repository) if business_path is not None else None
                 observed_at = datetime.now(ZoneInfo("Europe/Paris"))
                 if activity is not None:
-                    body = render_business_document(self.path, activity, snapshot, observed_at, CSS)
+                    body = render_business_document(business_path, activity, snapshot, observed_at, CSS)
                 else:
                     body = render_document(snapshot, observed_at=observed_at,
                                            auto_refresh=self.path == AUTO_REFRESH_PATH)
