@@ -46,37 +46,37 @@ BEGIN
  WITH scope AS (SELECT %L::uuid AS tenant_id)
  SELECT jsonb_build_object(
  'offer_count',(SELECT count(*) FROM careerops.offers WHERE tenant_id=(SELECT tenant_id FROM scope)),
- 'offers',(SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.id DESC),'[]'::jsonb) FROM (
-   SELECT id,employer,title,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
-   FROM careerops.offers WHERE tenant_id=(SELECT tenant_id FROM scope) ORDER BY id DESC LIMIT 25) q),
+ 'offers',(SELECT coalesce(jsonb_agg(to_jsonb(q)-'sort_at' ORDER BY q.sort_at DESC,q.id DESC),'[]'::jsonb) FROM (
+   SELECT id,employer,title,created_at AS sort_at,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
+   FROM careerops.offers WHERE tenant_id=(SELECT tenant_id FROM scope) ORDER BY sort_at DESC,id DESC LIMIT 25) q),
  'application_count',(SELECT count(*) FROM careerops.applications WHERE tenant_id=(SELECT tenant_id FROM scope)),
- 'applications',(SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.id DESC),'[]'::jsonb) FROM (
-   SELECT a.id,o.employer,o.title,a.channel,
+ 'applications',(SELECT coalesce(jsonb_agg(to_jsonb(q)-'sort_at' ORDER BY q.sort_at DESC,q.id DESC),'[]'::jsonb) FROM (
+   SELECT a.id,o.employer,o.title,a.channel,a.created_at AS sort_at,
      CASE WHEN EXISTS(SELECT 1 FROM careerops.simulation_ledger l WHERE l.tenant_id=a.tenant_id AND l.application_id=a.id)
        THEN 'simulated_not_sent'
        WHEN EXISTS(SELECT 1 FROM careerops.reservations r WHERE r.tenant_id=a.tenant_id AND r.application_id=a.id)
        THEN 'reserved' ELSE 'prepared' END AS status,
      to_char(a.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
    FROM careerops.applications a JOIN careerops.offers o ON o.tenant_id=a.tenant_id AND o.id=a.offer_id
-   WHERE a.tenant_id=(SELECT tenant_id FROM scope) ORDER BY a.id DESC LIMIT 25) q),
+   WHERE a.tenant_id=(SELECT tenant_id FROM scope) ORDER BY a.created_at DESC,a.id DESC LIMIT 25) q),
  'profile_version_count',(SELECT count(*) FROM careerops.cv_documents WHERE tenant_id=(SELECT tenant_id FROM scope)),
  'profile_versions',(SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.version DESC),'[]'::jsonb) FROM (
    SELECT version,approved,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
    FROM careerops.cv_documents WHERE tenant_id=(SELECT tenant_id FROM scope) ORDER BY version DESC LIMIT 25) q),
  'artifact_count',(SELECT count(*) FROM careerops.cv_artifacts WHERE tenant_id=(SELECT tenant_id FROM scope)),
- 'artifacts',(SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.application_id DESC,q.documentary_version DESC),'[]'::jsonb) FROM (
-   SELECT c.application_id,c.documentary_version,o.employer,o.title,
+ 'artifacts',(SELECT coalesce(jsonb_agg(to_jsonb(q)-'sort_at' ORDER BY q.sort_at DESC,q.application_id DESC,q.documentary_version DESC),'[]'::jsonb) FROM (
+   SELECT c.application_id,c.documentary_version,o.employer,o.title,c.created_at AS sort_at,
      to_char(c.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
    FROM careerops.cv_artifacts c JOIN careerops.applications a ON a.tenant_id=c.tenant_id AND a.id=c.application_id
    JOIN careerops.offers o ON o.tenant_id=a.tenant_id AND o.id=a.offer_id
-   WHERE c.tenant_id=(SELECT tenant_id FROM scope) ORDER BY c.application_id DESC,c.documentary_version DESC LIMIT 25) q),
+   WHERE c.tenant_id=(SELECT tenant_id FROM scope) ORDER BY c.created_at DESC,c.application_id DESC,c.documentary_version DESC LIMIT 25) q),
  'simulation_count',(SELECT count(*) FROM careerops.simulation_ledger WHERE tenant_id=(SELECT tenant_id FROM scope)),
- 'simulations',(SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.application_id DESC),'[]'::jsonb) FROM (
-   SELECT l.application_id,o.employer,o.title,'simulated_not_sent'::text AS status,
+ 'simulations',(SELECT coalesce(jsonb_agg(to_jsonb(q)-'sort_at' ORDER BY q.sort_at DESC,q.application_id DESC),'[]'::jsonb) FROM (
+   SELECT l.application_id,o.employer,o.title,'simulated_not_sent'::text AS status,l.recorded_at AS sort_at,
      to_char(l.recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS recorded_at
    FROM careerops.simulation_ledger l JOIN careerops.applications a ON a.tenant_id=l.tenant_id AND a.id=l.application_id
    JOIN careerops.offers o ON o.tenant_id=a.tenant_id AND o.id=a.offer_id
-   WHERE l.tenant_id=(SELECT tenant_id FROM scope) ORDER BY l.application_id DESC LIMIT 25) q))
+   WHERE l.tenant_id=(SELECT tenant_id FROM scope) ORDER BY l.recorded_at DESC,l.application_id DESC LIMIT 25) q))
  FROM careerops.tenants WHERE id=(SELECT tenant_id FROM scope) AND mode='simulation' AND NOT live_consent
  $projection$,t::text);
  EXECUTE format('CREATE FUNCTION careerops.operator_dashboard_activity() RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,careerops AS %L',projection);
