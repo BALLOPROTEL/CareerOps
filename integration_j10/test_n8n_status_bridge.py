@@ -22,6 +22,7 @@ from uuid import uuid4
 
 from test_postgres import db, quote, controls, ingest, prepare, reserve
 from careerops.status_http import make_status_handler
+from careerops.dashboard_activity import read_activity
 from careerops.dashboard_service import connection_factory, DB_HOST, build_server
 from careerops.status_repository import make_read_only_scope, STATUS_ROLE
 
@@ -59,6 +60,28 @@ class N8nStatusBridgeTests(unittest.TestCase):
                          setup.stderr[:1000])
         self.assertEqual(db(f"SELECT count(*) FROM pg_authid WHERE rolname='{STATUS_ROLE}' "
                             "AND NOT rolcanlogin AND rolpassword IS NULL"), "1")
+        # Exercise the separate bounded projection against the exact fixture tenant.
+        other = str(uuid4())
+        db(f"INSERT INTO careerops.tenants(id) VALUES ('{other}')")
+        ingest(other, "outside-activity", title="OUTSIDE-TENANT-FIXTURE")
+        projection = Path("scripts/provision-dashboard-activity.sql").read_text()
+        rejected = subprocess.run([*psql, "-v", f"status_tenant={other}"], input=projection,
+                                  capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(rejected.returncode, 0, "Different tenant must fail")
+        self.assertEqual(db("SELECT to_regprocedure('careerops.operator_dashboard_activity()') IS NULL"), "t")
+        setup = subprocess.run([*psql, "-v", f"status_tenant={T}"], input=projection,
+                               capture_output=True, text=True, timeout=60)
+        self.assertEqual(setup.returncode, 0, "Activity provisioning failed: " + setup.stderr[:1000])
+        self.assertEqual(db(f"SELECT count(*) FROM pg_authid WHERE rolname='{STATUS_ROLE}' "
+                            "AND NOT rolcanlogin AND rolpassword IS NULL"), "1")
+        db(f"INSERT INTO careerops.offers(tenant_id,canonical_key,employer,title) "
+           f"SELECT '{T}',encode(sha256(convert_to('activity-fixture-'||i,'UTF8')),'hex'), "
+           "'Fictional employer','Fixture offer '||i FROM generate_series(1,26) i")
+        draft = json.dumps({"version": 1, "name": "PRIVATE-CONTACT-FIXTURE", "headline": "Fixture",
+                            "contact": [], "facts": [{"id": "fixture", "approved": True}],
+                            "approved": False, "locale": "fr"})
+        self.assertEqual(db(f"SELECT careerops.put_cv_document('{T}',{quote(draft)}::jsonb)"), "1")
+        db(f"SELECT careerops.approve_cv_document('{T}',1)")
         # Only the disposable CI cluster may enable this synthetic login.
         # Keep the fixture until encrypted backup/restore verifies that ACLs
         # survive but the login and password do not.
@@ -152,11 +175,22 @@ class N8nStatusBridgeTests(unittest.TestCase):
         scope = make_read_only_scope(connect)
         with scope() as repository:
             self.assertTrue(repository.simulation_status()["emergency_stop"])
+            observed = read_activity(repository)
+            self.assertEqual(observed["offer_count"], 26)
+            self.assertEqual(len(observed["offers"]), 25)
+            self.assertEqual(observed["profile_versions"][0]["version"], 1)
+            self.assertTrue(observed["profile_versions"][0]["approved"])
+            self.assertNotIn("OUTSIDE-TENANT-FIXTURE", json.dumps(observed))
+            self.assertNotIn("PRIVATE-CONTACT-FIXTURE", json.dumps(observed))
 
         # Test each denial with real dedicated LOGIN, without read-only mode:
         # privileges must independently deny access (not only transaction mode).
         for statement in (
             "SELECT * FROM careerops.profiles",
+            "SELECT * FROM careerops.offers",
+            "SELECT * FROM careerops.cv_artifacts",
+            "SELECT * FROM careerops.cv_documents",
+            "SELECT * FROM careerops.simulation_ledger",
             f"SELECT careerops.simulation_status('{T}'::uuid)",
             f"SELECT careerops.approved_profile('{T}'::uuid)",
             f"SELECT careerops.set_controls('{T}'::uuid,false,10)",
@@ -300,10 +334,37 @@ class N8nStatusBridgeTests(unittest.TestCase):
         dashboard(1, "Quota de simulation épuisé")
         run_case("quota", token, 200, False)
         self.assertEqual(reservations(), 1)
+        # Synthetic review artifact and ledger through already qualified business APIs.
+        db(f"SELECT careerops.store_cv_artifacts('{T}',{app},1,1,'[\"fixture\"]'::jsonb,"
+           "convert_to('%PDF-1.0 fixture','UTF8'),'PRIVATE-MESSAGE-FIXTURE')", runtime=True)
+        reservation = db(f"SELECT request_id FROM careerops.reservations WHERE tenant_id='{T}' AND application_id={app}")
+        db(f"SELECT careerops.record_simulated_delivery('{T}',{app},'{reservation}',1)", runtime=True)
+        with scope() as repository:
+            observed = read_activity(repository)
+            self.assertEqual(observed["applications"][0]["status"], "simulated_not_sent")
+            self.assertEqual(observed["artifact_count"], 1)
+            self.assertEqual(observed["simulation_count"], 1)
+            self.assertNotIn("PRIVATE-MESSAGE-FIXTURE", json.dumps(observed))
+        for path, label in (("offres", "Offres"), ("candidatures", "Candidatures"),
+                            ("documents", "Documents"), ("activite", "Activité")):
+            conn = HTTPConnection("127.0.0.1", dashboard_server.server_port, timeout=10)
+            try:
+                conn.request("GET", "/dashboard/" + path, headers={"Authorization": basic})
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                page = response.read().decode()
+                self.assertIn(f"<h1>{label}</h1>", page)
+                self.assertNotIn("PRIVATE-MESSAGE-FIXTURE", page)
+                self.assertNotIn("OUTSIDE-TENANT-FIXTURE", page)
+            finally:
+                conn.close()
+        self.assertEqual(reservations(), 1)
+        print("PASS: bounded tenant business projection, four authenticated pages, no private payload or extra reservation", flush=True)
         print("PASS: authenticated dashboard -> dedicated SQL, stopped/allowed/quota, zero extra reservations", flush=True)
         controls(T, True, 1)
         with scope() as repository:
             self.assertEqual(repository.simulation_status()["applications_sent"], 0)
+
 
 
 
