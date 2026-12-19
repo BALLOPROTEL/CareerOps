@@ -5,12 +5,17 @@ A trusted caller owns binding, TLS/SSH transport, credential delivery and the
 repository scope. This module is not a public-facing server entry point.
 """
 from base64 import b64encode
+from datetime import datetime
 from hashlib import sha256
 from hmac import compare_digest
 from html import escape
 from http.server import BaseHTTPRequestHandler
+from zoneinfo import ZoneInfo
 
 from careerops.dashboard_snapshot import read_dashboard
+
+DASHBOARD_PATH = "/dashboard"
+AUTO_REFRESH_PATH = "/dashboard?refresh=30"
 
 
 CSS = """
@@ -20,7 +25,7 @@ header{background:#fff;border-bottom:1px solid var(--line);padding:17px max(24px
 .brand{font-weight:750;font-size:19px;letter-spacing:-.4px}.brand strong{color:var(--teal)}.meta{font-size:13px;color:var(--sub)}
 main{max-width:1248px;margin:0 auto;padding:32px 24px 40px}h1{font-size:clamp(25px,3vw,34px);line-height:1.15;letter-spacing:-.7px;margin:0 0 8px}h2{font-size:17px;line-height:1.3;margin:0 0 14px}p{margin:0}
 .intro{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-bottom:22px}
-.tag{border:1px solid #afd3ce;color:#085e5e;background:#edf7f4;padding:6px 12px;border-radius:6px;font-size:13px;font-weight:650}
+.tag{border:1px solid #afd3ce;color:#085e5e;background:#edf7f4;padding:6px 12px;border-radius:6px;font-size:13px;font-weight:650}.actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.refresh-link{border:1px solid var(--line);border-radius:6px;padding:6px 12px;color:var(--teal);background:var(--card);font-size:13px;font-weight:600;text-decoration:none}.refresh-link:hover{text-decoration:underline}.refresh-link:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .notice{border:1px solid #deae8e;border-left:4px solid #a34a24;border-radius:6px;padding:13px 15px;background:var(--warn-bg);color:var(--warn);margin:0 0 20px}
 .notice strong{display:block;font-size:15px;margin-bottom:2px}.notice.ok{color:#175b49;border-color:#a6c5b7;background:#eff8f3}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:22px}.tile,.panel{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px}
@@ -40,7 +45,7 @@ def content_security_policy():
             "base-uri 'none'; object-src 'none'; connect-src 'none'")
 
 
-def render_document(snapshot, *, preview=False):
+def render_document(snapshot, *, preview=False, observed_at=None, auto_refresh=False):
     """Render a validated aggregate snapshot. No personal data in the template."""
     day = escape(snapshot.quota_day)
     used = snapshot.reservations_simulated_today
@@ -67,14 +72,28 @@ def render_document(snapshot, *, preview=False):
               else "Lecture privée de PostgreSQL à l’ouverture de cette page")
     control = "Bloquées" if not snapshot.simulation_reservations_allowed else "Admissibles en simulation"
     preview_class = "meta preview" if preview else "meta"
+    refresh_meta = ""
+    observation = ""
+    actions = '<span class="tag">Lecture seule</span>'
+    if not preview and observed_at is not None:
+        stamp = observed_at.astimezone(ZoneInfo("Europe/Paris"))
+        observation = (f'<p class="hint">Dernière lecture réussie : '
+                       f'<time datetime="{stamp.isoformat(timespec="seconds")}">'
+                       f'{stamp.strftime("%d/%m/%Y · %H:%M:%S")} (Paris)</time></p>')
+        refresh_meta = '<meta http-equiv="refresh" content="30">' if auto_refresh else ""
+        toggle_path = DASHBOARD_PATH if auto_refresh else AUTO_REFRESH_PATH
+        toggle_label = "Arrêter l’actualisation auto" if auto_refresh else "Actualiser toutes les 30 s"
+        refresh_path = AUTO_REFRESH_PATH if auto_refresh else DASHBOARD_PATH
+        actions += (f'<a class="refresh-link" href="{refresh_path}">Actualiser</a>'
+                    f'<a class="refresh-link" href="{toggle_path}">{toggle_label}</a>')
     return f"""<!doctype html>
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CareerOps AI — Pilotage</title>
+{refresh_meta}<title>CareerOps AI — Pilotage</title>
 <style>{CSS}</style></head>
 <body><header><div class="brand">CareerOps <strong>AI</strong></div><div class="{preview_class}">{origin}</div></header>
 <main><div class="intro"><div><h1>Dashboard de pilotage</h1>
-<p class="hint">Journée du {day} · Europe/Paris</p></div><span class="tag">Lecture seule</span></div>
+<p class="hint">Journée du {day} · Europe/Paris</p>{observation}</div><div class="actions">{actions}</div></div>
 <section class="{banner_class}" role="status"><strong>{title}</strong>{explanation}</section>
 <section class="grid" aria-label="Indicateurs du jour">
 <div class="tile"><span>Réservations simulées</span><div class="num" data-metric="reserved">{used}</div><small>Ce ne sont pas des candidatures envoyées</small></div>
@@ -146,7 +165,7 @@ def make_dashboard_handler(repository_scope, password):
             self.close_connection = True
 
         def do_GET(self):
-            if self.path != "/dashboard":
+            if self.path not in (DASHBOARD_PATH, AUTO_REFRESH_PATH):
                 return self._respond(404, "Ressource introuvable")
             auth = self.headers.get_all("Authorization", [])
             if len(auth) != 1 or not compare_digest(auth[0].encode("utf-8"), expected):
@@ -157,7 +176,8 @@ def make_dashboard_handler(repository_scope, password):
             try:
                 with repository_scope() as repository:
                     snapshot = read_dashboard(repository)
-                body = render_document(snapshot)
+                body = render_document(snapshot, observed_at=datetime.now(ZoneInfo("Europe/Paris")),
+                                       auto_refresh=self.path == AUTO_REFRESH_PATH)
             except Exception:
                 return self._respond(503, "État indisponible — aucune action autorisée")
             return self._respond(200, body, html=True)

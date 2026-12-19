@@ -4,7 +4,7 @@ from http.server import HTTPServer
 from threading import Thread
 import unittest
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from careerops.dashboard_web import make_dashboard_handler
 
 PASSWORD = "fixture_" + "x" * 40
@@ -13,12 +13,15 @@ PASSWORD = "fixture_" + "x" * 40
 class DashboardBrowserTests(unittest.TestCase):
     def test_authenticated_desktop_and_mobile_render(self):
         class Repo:
+            reserved = 0
+
             def simulation_status(self):
                 return {"mode": "simulation", "quota_day": "2026-12-18",
-                        "daily_limit": 10, "simulated_today": 0,
+                        "daily_limit": 10, "simulated_today": self.reserved,
                         "emergency_stop": True, "applications_sent": 0}
+        repo = Repo()
         server = HTTPServer(("127.0.0.1", 0), make_dashboard_handler(
-            lambda: nullcontext(Repo()), PASSWORD))
+            lambda: nullcontext(repo), PASSWORD))
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(server.server_close)
@@ -29,6 +32,7 @@ class DashboardBrowserTests(unittest.TestCase):
             browser = pw.chromium.launch(headless=True)
             try:
                 for width, height in ((1280, 900), (390, 844)):
+                    repo.reserved = 0
                     context = browser.new_context(
                         viewport={"width": width, "height": height},
                         http_credentials={"username": "operator", "password": PASSWORD})
@@ -46,6 +50,24 @@ class DashboardBrowserTests(unittest.TestCase):
                         # Confirms CSP allowed exact inline stylesheet.
                         self.assertEqual(page.locator("body").evaluate(
                             "(el) => getComputedStyle(el).backgroundColor"), "rgb(244, 246, 248)")
+                        self.assertTrue(page.get_by_text("Dernière lecture réussie").is_visible())
+                        self.assertEqual(page.locator('meta[http-equiv="refresh"]').count(), 0)
+                        page.get_by_role("link", name="Actualiser", exact=True).click()
+                        self.assertEqual(page.url, url)
+                        page.get_by_role("link", name="Actualiser toutes les 30 s").click()
+                        self.assertEqual(page.url, url + "?refresh=30")
+                        self.assertEqual(page.locator('meta[http-equiv="refresh"]').get_attribute("content"), "30")
+                        if width == 1280:
+                            with page.expect_response(
+                                lambda r: r.url == url + "?refresh=30" and r.status == 200,
+                                timeout=40000,
+                            ):
+                                repo.reserved = 3
+                            expect(page.locator('[data-metric="remaining"]')).to_have_text("7")
+                            self.assertTrue(page.get_by_text("Arrêt d’urgence actif").is_visible())
+                        page.get_by_role("link", name="Arrêter l’actualisation auto").click()
+                        self.assertEqual(page.url, url)
+                        self.assertEqual(page.locator('meta[http-equiv="refresh"]').count(), 0)
                         self.assertEqual(errors, [])
                         self.assertEqual(page.locator("script,form,iframe").count(), 0)
                     finally:
