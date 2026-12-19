@@ -19,6 +19,14 @@ class DashboardBrowserTests(unittest.TestCase):
                 return {"mode": "simulation", "quota_day": "2026-12-18",
                         "daily_limit": 10, "simulated_today": self.reserved,
                         "emergency_stop": True, "applications_sent": 0}
+            def dashboard_activity(self):
+                stamp = "2026-12-19T00:00:00Z"
+                return {"offer_count": 1, "offers": [{"id": 1, "employer": "Fictional employer",
+                         "title": "DevOps " + "x" * 180, "created_at": stamp}],
+                        "application_count": 0, "applications": [],
+                        "profile_version_count": 1, "profile_versions": [
+                            {"version": 3, "approved": True, "created_at": stamp}],
+                        "artifact_count": 0, "artifacts": [], "simulation_count": 0, "simulations": []}
         repo = Repo()
         server = HTTPServer(("127.0.0.1", 0), make_dashboard_handler(
             lambda: nullcontext(repo), PASSWORD))
@@ -68,6 +76,16 @@ class DashboardBrowserTests(unittest.TestCase):
                         page.get_by_role("link", name="Arrêter l’actualisation auto").click()
                         self.assertEqual(page.url, url)
                         self.assertEqual(page.locator('meta[http-equiv="refresh"]').count(), 0)
+                        for label, route in (("Offres", "offres"), ("Candidatures", "candidatures"),
+                                             ("Documents", "documents"), ("Activité", "activite")):
+                            page.get_by_role("link", name=label, exact=True).click()
+                            self.assertEqual(page.url, url + "/" + route)
+                            expect(page.locator("h1")).to_have_text(label)
+                            self.assertTrue(page.get_by_text("Arrêt d’urgence actif", exact=False).is_visible())
+                            self.assertTrue(page.locator("body").evaluate(
+                                "(el) => el.scrollWidth <= window.innerWidth"))
+                        page.get_by_role("link", name="Vue d’ensemble").click()
+                        self.assertEqual(page.url, url)
                         self.assertEqual(errors, [])
                         self.assertEqual(page.locator("script,form,iframe").count(), 0)
                     finally:
@@ -75,3 +93,4 @@ class DashboardBrowserTests(unittest.TestCase):
             finally:
                 browser.close()
         print("PASS: authenticated dashboard Chromium desktop/mobile, CSP, no horizontal overflow")
+
