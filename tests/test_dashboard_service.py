@@ -1,12 +1,16 @@
 from contextlib import nullcontext
 import os
+import stat
+import struct
+from types import SimpleNamespace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import MagicMock, patch
 from ipaddress import ip_address
 from careerops.dashboard_service import (connection_factory, read_secret, build_server, DB_HOST,
-    STATUS_ROLE, DB_SECRET_NAME, DASHBOARD_SECRET_NAME, CA_NAME, trusted_ca_path, private_ipv4)
+    STATUS_ROLE, DB_SECRET_NAME, DASHBOARD_SECRET_NAME, CA_NAME, trusted_ca_path, private_ipv4,
+    _service_only_access)
 
 SECRET = "fixture_" + "x" * 40
 
@@ -75,6 +79,61 @@ class ServiceTests(unittest.TestCase):
             ca.symlink_to("/etc/passwd")
             with self.assertRaises(ValueError):
                 trusted_ca_path()
+
+    def test_systemd_254_acl_is_not_ordinary_group_read(self):
+        uid = 12345
+        undefined = 0xFFFFFFFF
+
+        def acl(owner, named, mask, *, group=0, other=0, named_uid=uid):
+            return struct.pack("<I", 2) + b"".join(
+                struct.pack("<HHI", tag, perm, identity)
+                for tag, perm, identity in (
+                    (1, owner, undefined), (2, named, named_uid),
+                    (4, group, undefined), (16, mask, undefined),
+                    (32, other, undefined),
+                )
+            )
+
+        file = SimpleNamespace(st_mode=stat.S_IFREG | 0o440, st_uid=0)
+        directory = SimpleNamespace(st_mode=stat.S_IFDIR | 0o550, st_uid=0)
+        with patch("careerops.dashboard_service.os.geteuid", return_value=uid), patch(
+                "careerops.dashboard_service.os.fstatvfs",
+                return_value=SimpleNamespace(f_flag=os.ST_RDONLY)), patch(
+                "careerops.dashboard_service.os.getxattr") as get_acl:
+            get_acl.return_value = acl(4, 4, 4)
+            self.assertTrue(_service_only_access(10, file))
+            get_acl.return_value = acl(5, 5, 5)
+            self.assertTrue(_service_only_access(10, directory, directory=True))
+            for bad in (acl(4, 4, 4, group=4), acl(4, 4, 4, other=4),
+                        acl(4, 4, 4, named_uid=uid+1), acl(4, 4, 4)+b"extra",
+                        acl(4, 4, 0), b"", b"malformed"):
+                get_acl.return_value = bad
+                self.assertFalse(_service_only_access(10, file))
+            get_acl.side_effect = OSError("ACL not available")
+            self.assertFalse(_service_only_access(10, file))
+            get_acl.side_effect = None
+            get_acl.return_value = acl(4, 4, 4)
+            file.st_uid = uid
+            self.assertFalse(_service_only_access(10, file))
+            file.st_uid = 0
+            file.st_mode = stat.S_IFREG | 0o444
+            self.assertFalse(_service_only_access(10, file))
+            file.st_mode = stat.S_IFREG | 0o460
+            self.assertFalse(_service_only_access(10, file))
+            file.st_mode = stat.S_IFREG | 0o440
+            with patch("careerops.dashboard_service.os.fstatvfs",
+                       return_value=SimpleNamespace(f_flag=0)):
+                self.assertFalse(_service_only_access(10, file))
+
+    def test_directory_must_deny_other_users(self):
+        with TemporaryDirectory() as work, patch(
+                "careerops.dashboard_service.CREDENTIAL_DIRECTORY", Path(work)):
+            p = Path(work) / DB_SECRET_NAME
+            p.write_text(SECRET)
+            p.chmod(0o600)
+            Path(work).chmod(0o755)
+            with self.assertRaises(ValueError):
+                read_secret(DB_SECRET_NAME)
 
     def test_rfc1918_boundaries(self):
         for address in ("10.0.0.1", "10.255.255.254", "172.16.0.1",
