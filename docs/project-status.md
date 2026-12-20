@@ -68,7 +68,7 @@ lectures, n8n réel → adaptateur → PostgreSQL → agrégat de revue sans
 6/6 PASS, preuves J02 réelles et restauration NOLOGIN confirmées.
 Aucune activation VPS.
 
-**J10 — PR #46 (fusionnée, CI push à certifier)** : bibliothèque d'écoute
+**J10 — PR #46 (fusionnée et certifiée)** : bibliothèque d'écoute
 HTTPS privée de composition, TLS 1.2+, quatre workers bornés, une génération
 simultanée, jeton et identité TLS séparés du pont de statut. Première
 CI : 4/5 PASS, J02 réel PASS, test du refus clair trop strict (attendait
@@ -83,18 +83,29 @@ stop/quota, zéro écriture/envoi et restauration chiffrée. Revue code Codex
 du head exact sans signalement ni fil ouvert ; Quality Gate Sonar PASS,
 couverture non instrumentée ; revue sécurité Codex indépendante toujours
 réservée. Fusion squash `4b25f9060d023d0254c15aadc72d7f1a9a364df8`.
-CI post-fusion distincte à certifier. Aucune activation VPS.
+CI post-fusion 5/5 PASS, J02 run 50669606809 : preuves n8n réel,
+refus TLS et ACL, restauration NOLOGIN et données intactes. Aucune activation VPS.
 
-**Tranche suivante proposée** : admission hors ligne d'un instantané
-approuvé par la politique de sources et par SHA-256 attendu séparément ;
-plafond 2 Mio/500 offres, observation UTC, fenêtre initiale de 24 h,
-recontrôle avant SQL et après rendu. Le hash garantit l'intégrité, pas
-la provenance ni le droit d'acquisition. Aucun catalogue réel activé,
-aucun refresh, stockage privé, entrypoint, LOGIN supplémentaire ni envoi.
-Recette CI candidate avec n8n réel et refus d'un lot périmé, sans écriture.
-Voir `docs/j10-review-snapshot.md`. Runtime, politique opérateur,
-isolation réseau, credentials, rate/duration limits, journal durable,
-stockage privé et autorisation d'exploitation restent nécessaires.
+**#47 fusionnée** : main `cd1531c8b5b40a4ba3d3b614407060179a416bc2`,
+head exact `7cf830a96321ac83240b95875b456620d4a62e09`, CI PR 5/5 PASS,
+145/145 tests unitaires, revue code Codex sans finding ni fil ouvert,
+Quality Gate Sonar PASS (couverture non instrumentée). J02 run
+`50669728983` : n8n réel -> HTTPS -> instantané digest-qualified,
+agrégat exact, expiration refusée et reprise synthétique, TLS/ACL/stop/quota,
+zéro écriture/envoi, restauration NOLOGIN PASS. Admission hors ligne :
+2 Mio, 500 offres, observation UTC, fenêtre initiale 24 h, recontrôle
+avant SQL et après rendu. Aucun catalogue réel activé, ni déploiement VPS.
+CI post-fusion distincte à certifier.
+
+**Tranche suivante proposée** : preuve opérateur privée, séparée,
+liant les octets exacts du catalogue et du lot à un seul Board explicitement
+approuvé et à une décision egress qualifiée. Admission avant listener,
+recontrôle de la validité (24 h et expiration de la vérification à
+jour 31 UTC) avant SQL et après rendu. Assertion opérateur, non une
+signature ou preuve d'autorisation externe. Aucun flux activé, aucun
+credential réel, aucune modification live. Voir `docs/j10-review-operator-policy.md`.
+Provenance des credentials privés, runtime non-root, isolation, supervision,
+limites de génération, journal durable et stockage privé restent à qualifier.
 L'arrêt d'urgence live, le statut CV V3 et l'automatisation ChatGPT
 existante demeurent inchangés.
 

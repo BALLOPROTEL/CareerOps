@@ -498,7 +498,7 @@ class N8nStatusBridgeTests(unittest.TestCase):
         review_token = secrets.token_urlsafe(32)
         self.assertNotEqual(review_token, token)
         review_responses = []
-        review_now = datetime.now(timezone.utc).replace(microsecond=0)
+        review_now = datetime.now(timezone.utc).replace(hour=23, minute=59, second=30, microsecond=0)
         original_review_now = review_now
         review_server = build_fixture_review_server(
             review_scope, review_token, gateway, review_cert, review_key, review_responses,
@@ -660,8 +660,14 @@ class N8nStatusBridgeTests(unittest.TestCase):
         before_review = counters(T)
         run_case("allowed", token, 200, True, expected_review=200)
         self.assertEqual(counters(T), before_review)
-        print("PASS: actual n8n HTTPS POST -> digest-qualified snapshot review, exact aggregate, zero writes",
+        print("PASS: actual n8n HTTPS POST -> operator-approved snapshot review, exact aggregate, zero writes",
               flush=True)
+        # Independently expire the catalog on verification day 31, with a
+        # snapshot only 60 seconds old. No real clock or SQL gate change.
+        review_now = original_review_now + timedelta(minutes=1)
+        self.assertEqual(direct(review_token), (409, {"error": "review_blocked"}))
+        self.assertEqual(counters(T), before_review)
+        print("PASS: operator source verification expired with fresh snapshot, zero writes", flush=True)
         review_now = original_review_now + timedelta(hours=25)
         self.assertEqual(direct(review_token), (409, {"error": "review_blocked"}))
         self.assertEqual(counters(T), before_review)

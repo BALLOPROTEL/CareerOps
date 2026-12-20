@@ -32,6 +32,17 @@ def _invalid_constant(_):
     raise ValueError("Invalid snapshot JSON constant")
 
 
+def decode_review_json(raw, *, limit):
+    """Parse bounded, strict UTF-8 JSON, including nested duplicate detection."""
+    if type(raw) is not bytes or not 0 < len(raw) <= limit:
+        raise ValueError("Invalid review JSON size or type")
+    try:
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs,
+                          parse_constant=_invalid_constant)
+    except (ValueError, TypeError, RecursionError):
+        raise ValueError("Invalid review JSON") from None
+
+
 def _check_freshness(observed_at, now):
     if not isinstance(now, datetime) or now.utcoffset() is None:
         raise ValueError("Aware review clock required")
@@ -44,10 +55,15 @@ class ReviewSnapshot:
     source: str
     observed_at: datetime
     _offers: tuple[Offer, ...] = field(repr=False)
+    _approval_window: tuple[datetime, datetime] | None = field(default=None, repr=False)
 
     def offers_at(self, now):
         """Recheck freshness before each use, not just at admission."""
         _check_freshness(self.observed_at, now)
+        if self._approval_window is not None:
+            approved_at, valid_until = self._approval_window
+            if not approved_at <= now.astimezone(timezone.utc) < valid_until:
+                raise PermissionError("Review source approval expired or not yet valid")
         return self._offers
 
 
@@ -73,8 +89,7 @@ def load_review_snapshot(raw, *, expected_sha256, approved_boards, now):
     if len(boards) != len(approved_boards):
         raise ValueError("Ambiguous approved boards")
     try:
-        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs,
-                          parse_constant=_invalid_constant)
+        data = decode_review_json(raw, limit=MAX_SNAPSHOT_BYTES)
         if (type(data) is not dict
                 or set(data) != {"version", "source", "observed_at", "payload"}
                 or type(data["version"]) is not int or data["version"] != 1

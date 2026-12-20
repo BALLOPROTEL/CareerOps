@@ -25,8 +25,11 @@ def _https(url):
 
 def load_catalog(path):
     with open(path,encoding="utf-8") as handle:
-        raw=json.load(handle)
-    if not isinstance(raw,dict) or set(raw)!={"version","sources"} or raw["version"]!=1 or not isinstance(raw["sources"],list) or len(raw["sources"])>1000:
+        return parse_catalog(json.load(handle))
+
+def parse_catalog(raw):
+    """Validate a decoded catalog without reading files or enabling sources."""
+    if not isinstance(raw,dict) or set(raw)!={"version","sources"} or type(raw["version"]) is not int or raw["version"]!=1 or not isinstance(raw["sources"],list) or len(raw["sources"])>1000:
         raise ValueError("Invalid source catalog")
     result=[]
     seen=set()
