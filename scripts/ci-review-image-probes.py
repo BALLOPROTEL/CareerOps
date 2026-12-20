@@ -42,7 +42,7 @@ def https_peer():
     require(type(x) is dict and set(x) == {"host", "method", "token", "status", "result", "body", "path"})
     require(x["host"] in ("careerops-review.internal", "wrong.internal")
             and x["method"] in ("GET", "POST") and x["path"] == "/v1/review-batch"
-            and x["body"] in (None, "x"))
+            and x["body"] in (None, "declared", "x"))
     from careerops.review_runtime import _token
     token = _token(x["token"].encode("ascii"))
     stage("https-trust")
@@ -54,20 +54,38 @@ def https_peer():
     else:
         connection = http.client.HTTPSConnection("careerops-review.internal", 8444, context=ctx, timeout=10)
     try:
+        # Keep transport/hostname refusal distinct from application denial.
+        stage("https-handshake")
+        connection.connect()
+        require(x["status"] is not None)
+        stage("https-send")
         headers = {"Authorization": "Bearer " + token}
         if x["method"] == "GET":
             connection.request("GET", "/v1/review-batch", headers=headers)
+        elif x["body"] == "declared":
+            # The server rejects the framing itself; it must not wait to read
+            # any bytes of an explicitly forbidden body.
+            connection.request("POST", "/v1/review-batch",
+                               headers={**headers, "Content-Length": "1"})
         elif x["body"] == "x":
             connection.request("POST", "/v1/review-batch", body="x", headers=headers)
         else:
             connection.request("POST", "/v1/review-batch", headers=headers)
-        response = connection.getresponse()
-        stage("https-result")
-        result = json.loads(response.read(4096))
-        require(x["status"] is not None and response.getheader("Cache-Control") == "no-store"
-                and response.status == x["status"] and result == x["result"])
+        stage("https-response")
+        try:
+            response = connection.getresponse()
+        except (ConnectionResetError, http.client.RemoteDisconnected):
+            # Only the actual nonempty-body case may close before the client
+            # reads a response: a verified TLS connection and completed send
+            # are required above; the separate framing test requires exact 400.
+            require(x["method"] == "POST" and x["body"] == "x" and x["status"] == 400)
+        else:
+            stage("https-result")
+            result = json.loads(response.read(4096))
+            require(response.getheader("Cache-Control") == "no-store"
+                    and response.status == x["status"] and result == x["result"])
     except ssl.SSLCertVerificationError:
-        require(x["status"] is None)
+        require(STAGE == "https-handshake" and x["status"] is None)
     finally:
         connection.close()
 
