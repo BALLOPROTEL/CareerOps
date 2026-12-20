@@ -105,18 +105,34 @@ Quality Gate Sonar PASS (couverture non instrumentée), J02 run
 `50671140599` : n8n réel -> HTTPS -> instantané opérateur approuvé,
 refus indépendant de la vérification source expirée alors que le lot
 est frais, refus du lot périmé, zéro écriture/envoi, restauration NOLOGIN.
-Aucune activation VPS, CI post-fusion distincte à certifier.
+Aucune activation VPS. CI post-fusion 5/5 PASS, J02 run 50690653187 :
+n8n réel, admission et expirations distinctes, restauration NOLOGIN.
 
-**Tranche suivante proposée** : entrypoint privé non-root de composition
-avec trois répertoires RO exacts, identité dédiée (10002), port privé 8444,
-garde réseau sans route par défaut, contrôle de source SQL TLS à chaque
-connexion, admission avant SQL/listener, supervision et erreurs sans secret.
-Pas d'image ni déploiement ; montages réels, droits hôte, isolation réseau,
-image ReportLab/polices, limites de durée/ressources, journal durable et
-stockage privé restent à qualifier. Voir `docs/j10-review-runtime.md`.
-Aucune activation de source réelle, nouveau LOGIN ou envoi. L'arrêt
-d'urgence live, le statut CV V3 et l'automatisation ChatGPT demeurent
-inchangés.
+**#49 fusionnée** : main `fb0d719b51e10b3d277ab2ea78c7c3d76b60fc07`,
+head exact `ab141741d48b9e3fa618bd693437ac9000b152fc`, CI PR 5/5 PASS,
+163/163 tests unitaires, revue code Codex sans finding ni fil ouvert,
+Quality Gate Sonar PASS (couverture non instrumentée). J02 run 50691167527 :
+source SQL TLS réelle et source inattendue refusée, n8n réel, expirations,
+stop/quota, zéro écriture/envoi, restauration NOLOGIN PASS.
+Entrypoint privé non-root, montages et fichiers exacts RO, trois périmètres
+distincts, admission avant SQL/listener, identité/source vérifiées,
+erreur générique. CI post-fusion 5/5 PASS, J02 run 50692047139 :
+source TLS exacte, n8n réel, refus expirations, restauration chiffrée
+NOLOGIN ; aucun déploiement.
+
+**Tranche suivante proposée** : image privée de composition (base digest,
+paquets ReportLab/polices/psycopg2, contexte minimal, UID/GID 10002),
+scan archive exact HIGH/CRITICAL, smoke CI avec montages réels et
+réseaux internes, génération PDF/message synthétique sans SQL ni réseau
+externe, refus runtime et approbation. Rendu PDF local et régression
+Python PASS ; première CI #50 6/6 PASS, construction Docker/scan/rendu
+réel (run 50692798971), mais deux P2 Codex : montage input manquant dans
+un test négatif et rapport Trivy non conservé. Corrections ciblées,
+nouvelle CI/revue exigées ; pas de fusion anticipée.
+Voir `docs/j10-review-image.md`. L'intégration de cette image exacte à
+PostgreSQL et n8n isolés, charge, stockage privé et déploiement restent
+non qualifiés. Statut CV V3, simulation, arrêt actif, WF01 non publié,
+zéro envoi et automation ChatGPT inchangés.
 
 ## Référence opérationnelle et travaux en cours
 
