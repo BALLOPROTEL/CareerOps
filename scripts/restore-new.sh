@@ -101,6 +101,7 @@ BEGIN
  THEN RAISE EXCEPTION 'Unsafe restored bridge reader privileges'; END IF;
 END;
 $restore_status_acl$;
+-- Same relation-kind guards as provisioning; no privilege checks on indexes.
 DO $restore_review_acl$
 DECLARE t uuid;
         n integer;
@@ -114,11 +115,15 @@ BEGIN
    IF has_database_privilege('careerops_review_reader','careerops','CONNECT,CREATE,TEMP')
       OR has_schema_privilege('careerops_review_reader','careerops','USAGE,CREATE')
       OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace ns ON ns.oid=c.relnamespace
-          WHERE ns.nspname='careerops' AND c.relkind IN ('r','p','v','m','f')
-          AND has_table_privilege('careerops_review_reader',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
+          WHERE ns.nspname='careerops'
+          AND CASE WHEN c.relkind IN ('r','p','v','m','f') THEN
+            has_table_privilege('careerops_review_reader',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+            ELSE false END)
       OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace ns ON ns.oid=c.relnamespace
-          WHERE ns.nspname='careerops' AND c.relkind='S'
-          AND has_sequence_privilege('careerops_review_reader',c.oid,'USAGE,SELECT,UPDATE'))
+          WHERE ns.nspname='careerops'
+          AND CASE WHEN c.relkind='S' THEN
+            has_sequence_privilege('careerops_review_reader',c.oid,'USAGE,SELECT,UPDATE')
+            ELSE false END)
       OR EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace ns ON ns.oid=p.pronamespace
           WHERE ns.nspname='careerops' AND has_function_privilege('careerops_review_reader',p.oid,'EXECUTE'))
    THEN RAISE EXCEPTION 'Unsafe review reader ACL without wrappers'; END IF;
@@ -159,11 +164,15 @@ BEGIN
  OR has_schema_privilege('careerops_review_reader','careerops','CREATE')
  OR has_schema_privilege('careerops_review_reader','public','CREATE')
  OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-     WHERE n.nspname='careerops' AND c.relkind IN ('r','p','v','m','f')
-       AND has_table_privilege('careerops_review_reader',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
+     WHERE n.nspname='careerops'
+       AND CASE WHEN c.relkind IN ('r','p','v','m','f') THEN
+         has_table_privilege('careerops_review_reader',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+         ELSE false END)
  OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-     WHERE n.nspname='careerops' AND c.relkind='S'
-       AND has_sequence_privilege('careerops_review_reader',c.oid,'USAGE,SELECT,UPDATE'))
+     WHERE n.nspname='careerops'
+       AND CASE WHEN c.relkind='S' THEN
+         has_sequence_privilege('careerops_review_reader',c.oid,'USAGE,SELECT,UPDATE')
+         ELSE false END)
  OR EXISTS(SELECT 1 FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace
      WHERE n.nspname='careerops' AND f.oid NOT IN
        (to_regprocedure('careerops.operator_review_status()'),to_regprocedure('careerops.operator_review_profile()'),to_regprocedure('careerops.operator_review_document()'))

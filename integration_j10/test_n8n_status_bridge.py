@@ -157,6 +157,7 @@ class N8nStatusBridgeTests(unittest.TestCase):
             f"SELECT careerops.reserve_simulation('{T}',1,'{uuid4()}')",
             "SELECT * FROM careerops.cv_documents",
             "SELECT * FROM careerops.cv_artifacts",
+            "SELECT last_value FROM careerops.offers_id_seq",
             "SELECT * FROM careerops.simulation_ledger",
             "SELECT careerops.operator_dashboard_activity()",
             "SELECT careerops.operator_simulation_status()",

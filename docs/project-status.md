@@ -47,9 +47,13 @@ Prochaine tranche : identité SQL de composition privée distincte, trois
 fonctions sans argument liées au tenant qualifié déjà existant, NOLOGIN,
 aucune appartenance ni accès aux tables, aucun élargissement des deux
 lecteurs. Qualification #44 : première CI 4/5, J02 arrêté au provisionnement NOLOGIN
-sans détail SQL ; diagnostic CI synthétique borné ajouté, aucun contrôle
-retiré. Revue de code Codex sans finding et Sonar PASS (couverture non
-instrumentée). Nouvelle CI/revue exigées. Refus inter-tenant, changement
+sans détail SQL ; diagnostic CI synthétique borné ajouté. Cause confirmée
+SQLSTATE 42809 : fonction de privilèges des séquences évaluée sur un index
+par réordonnancement des prédicats SQL. Correction CASE pour isoler les
+bons types d'objets dans la provision et la restauration ; refus réel de
+lecture d'une séquence ajouté. Aucun privilège élargi. Nouvelle CI/revue
+exigées ; première revue Codex sans finding et Sonar PASS (couverture non
+instrumentée). Refus inter-tenant, changement
 de scope impossible par appel HTTP, restauration ACL et lecture du
 moteur via rôle désactivé dans les fixtures. L'activation/login, adaptateur
 TLS, source autorisée et stockage privé restent à qualifier. Le statut

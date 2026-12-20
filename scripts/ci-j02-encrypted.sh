@@ -89,7 +89,7 @@ for function in operator_review_status operator_review_profile operator_review_d
     fi
   done
 done
-for statement in 'SELECT * FROM careerops.cv_documents;' 'SELECT * FROM careerops.cv_artifacts;' 'SELECT careerops.operator_dashboard_activity();' "SELECT careerops.approved_cv_document('00000000-0000-4000-8000-000000000001');"; do
+for statement in 'SELECT * FROM careerops.cv_documents;' 'SELECT * FROM careerops.cv_artifacts;' 'SELECT last_value FROM careerops.offers_id_seq;' 'SELECT careerops.operator_dashboard_activity();' "SELECT careerops.approved_cv_document('00000000-0000-4000-8000-000000000001');"; do
   if "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SET ROLE careerops_review_reader; $statement" >/dev/null 2>&1; then
     echo "Restored review permissions unsafe"; exit 1
   fi

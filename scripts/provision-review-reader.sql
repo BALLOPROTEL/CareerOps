@@ -51,6 +51,8 @@ END;
 $wrapper$;
 GRANT USAGE ON SCHEMA careerops TO careerops_review_reader;
 RESET ROLE;
+-- CASE guards relation-kind-specific privilege functions: SQL AND evaluation
+-- order is not guaranteed, so an index must never reach a sequence check.
 DO $check$
 DECLARE t uuid := current_setting('careerops.review_tenant')::uuid;
         names text[] := ARRAY['operator_review_status','operator_review_profile','operator_review_document'];
@@ -84,11 +86,15 @@ BEGIN
  OR has_schema_privilege('careerops_review_reader','careerops','CREATE')
  OR has_schema_privilege('careerops_review_reader','public','CREATE')
  OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-     WHERE n.nspname='careerops' AND c.relkind IN ('r','p','v','m','f')
-       AND has_table_privilege('careerops_review_reader',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
+     WHERE n.nspname='careerops'
+       AND CASE WHEN c.relkind IN ('r','p','v','m','f') THEN
+         has_table_privilege('careerops_review_reader',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+         ELSE false END)
  OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-     WHERE n.nspname='careerops' AND c.relkind='S'
-       AND has_sequence_privilege('careerops_review_reader',c.oid,'USAGE,SELECT,UPDATE'))
+     WHERE n.nspname='careerops'
+       AND CASE WHEN c.relkind='S' THEN
+         has_sequence_privilege('careerops_review_reader',c.oid,'USAGE,SELECT,UPDATE')
+         ELSE false END)
  OR EXISTS(SELECT 1 FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace
      WHERE n.nspname='careerops' AND f.oid NOT IN
        (to_regprocedure('careerops.operator_review_status()'),to_regprocedure('careerops.operator_review_profile()'),to_regprocedure('careerops.operator_review_document()'))
