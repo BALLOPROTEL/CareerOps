@@ -68,24 +68,35 @@ lectures, n8n réel → adaptateur → PostgreSQL → agrégat de revue sans
 6/6 PASS, preuves J02 réelles et restauration NOLOGIN confirmées.
 Aucune activation VPS.
 
-**Tranche suivante proposée** : bibliothèque d'écoute HTTPS privée de
-composition (pas d'entrypoint ni de déploiement), TLS 1.2+, quatre workers
-bornés, une génération simultanée, jeton et identité TLS séparés du
-pont de statut. Recette CI avec deux CA HTTPS distinctes, rejet du
-certificat/nom de statut pour la revue, et n8n réel sur le nouveau
-listener. Première CI #46 : 4/5 PASS, J02 réel PASS avec refus de la
-CA de revue absente, zéro écriture/envoi, restauration NOLOGIN. 132/133
-tests : échec d'une assertion EOF stricte malgré une alerte TLS fatale
-valide au rejet du clair. Correction du test seulement : POST clair avec
-credential valide, fermeture/reset ou exactement une alerte TLS fatale
-bornée suivie d'une fermeture, aucun accès SQL, service HTTPS sain ;
-contrôle des réponses malformées. Nouvelle CI et revue exigées. Pas de nouvelle
-source réelle, stockage documentaire, LOGIN live ou envoi. Les limites
-de durée et de débit, l'isolation réseau, l'entrypoint privé, les
-credentials, la sélection de sources autorisées et le stockage privé
-restent à qualifier avant tout déploiement. L'arrêt d'urgence live
-n'est pas touché ; contrôles observatoires et quota ne remplacent pas
-les réservations atomiques.
+**J10 — PR #46 (fusionnée, CI push à certifier)** : bibliothèque d'écoute
+HTTPS privée de composition, TLS 1.2+, quatre workers bornés, une génération
+simultanée, jeton et identité TLS séparés du pont de statut. Première
+CI : 4/5 PASS, J02 réel PASS, test du refus clair trop strict (attendait
+EOF, OpenSSL renvoyait une alerte TLS fatale valide). Correction du test
+seulement, sans modification serveur : POST clair authentifié, fermeture/reset
+ou alerte fatale exacte suivie de fermeture/reset, vérification de la reprise
+HTTPS et absence d'accès SQL. Head corrigé
+`dafc461622ca96308d4b7e1b8e8c2fe81828c3df` : 134/134 tests unitaires,
+5/5 CI PR PASS ; run J02 `50668868387` confirme LOGIN SQL CI, TLS source
+exacte, ACL, n8n réel, refus du token de statut et de la CA de revue absente,
+stop/quota, zéro écriture/envoi et restauration chiffrée. Revue code Codex
+du head exact sans signalement ni fil ouvert ; Quality Gate Sonar PASS,
+couverture non instrumentée ; revue sécurité Codex indépendante toujours
+réservée. Fusion squash `4b25f9060d023d0254c15aadc72d7f1a9a364df8`.
+CI post-fusion distincte à certifier. Aucune activation VPS.
+
+**Tranche suivante proposée** : admission hors ligne d'un instantané
+approuvé par la politique de sources et par SHA-256 attendu séparément ;
+plafond 2 Mio/500 offres, observation UTC, fenêtre initiale de 24 h,
+recontrôle avant SQL et après rendu. Le hash garantit l'intégrité, pas
+la provenance ni le droit d'acquisition. Aucun catalogue réel activé,
+aucun refresh, stockage privé, entrypoint, LOGIN supplémentaire ni envoi.
+Recette CI candidate avec n8n réel et refus d'un lot périmé, sans écriture.
+Voir `docs/j10-review-snapshot.md`. Runtime, politique opérateur,
+isolation réseau, credentials, rate/duration limits, journal durable,
+stockage privé et autorisation d'exploitation restent nécessaires.
+L'arrêt d'urgence live, le statut CV V3 et l'automatisation ChatGPT
+existante demeurent inchangés.
 
 ## Référence opérationnelle et travaux en cours
 
