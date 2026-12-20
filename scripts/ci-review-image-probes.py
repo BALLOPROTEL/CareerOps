@@ -37,12 +37,30 @@ def https_peer():
     stage("https-route")
     isolated()
     x = json.load(sys.stdin)
+    # Test intent may choose a fixed negative fixture, never an arbitrary
+    # network destination, method, URL, or request body.
+    require(type(x) is dict and set(x) == {"host", "method", "token", "status", "result", "body", "path"})
+    require(x["host"] in ("careerops-review.internal", "wrong.internal")
+            and x["method"] in ("GET", "POST") and x["path"] == "/v1/review-batch"
+            and x["body"] in (None, "x"))
+    from careerops.review_runtime import _token
+    token = _token(x["token"].encode("ascii"))
     stage("https-trust")
     ctx = ssl.create_default_context(cafile="/fixture/ca.crt")
-    connection = http.client.HTTPSConnection(x["host"], 8444, context=ctx, timeout=10)
+    # Both names are installed into the isolated peer's hosts file by the
+    # CI harness; wrong.internal tests hostname verification of the same peer.
+    if x["host"] == "wrong.internal":
+        connection = http.client.HTTPSConnection("wrong.internal", 8444, context=ctx, timeout=10)
+    else:
+        connection = http.client.HTTPSConnection("careerops-review.internal", 8444, context=ctx, timeout=10)
     try:
-        connection.request(x["method"], x["path"], body=x["body"],
-                           headers={"Authorization": "Bearer " + x["token"]})
+        headers = {"Authorization": "Bearer " + token}
+        if x["method"] == "GET":
+            connection.request("GET", "/v1/review-batch", headers=headers)
+        elif x["body"] == "x":
+            connection.request("POST", "/v1/review-batch", body="x", headers=headers)
+        else:
+            connection.request("POST", "/v1/review-batch", headers=headers)
         response = connection.getresponse()
         stage("https-result")
         result = json.loads(response.read(4096))
@@ -58,7 +76,7 @@ def listener_denied():
     stage("database-interface")
     isolated()
     try:
-        with socket.create_connection((sys.argv[2], 8444), timeout=3):
+        with socket.create_connection(("careerops-review-db.internal", 8444), timeout=3):
             raise AssertionError("Unexpected listener")
     except (ConnectionRefusedError, TimeoutError):
         pass
@@ -71,7 +89,7 @@ def alternate_source():
     from careerops.dashboard_service import DB_HOST
     from careerops.review_repository import REVIEW_ROLE
     try:
-        connection = psycopg2.connect(host=DB_HOST, hostaddr=sys.argv[2],
+        connection = psycopg2.connect(host=DB_HOST,
             dbname="careerops", user=REVIEW_ROLE, password=sys.stdin.read(),
             sslmode="verify-full", sslrootcert="/fixture/ca.crt",
             connect_timeout=5, gssencmode="disable")
@@ -82,13 +100,13 @@ def alternate_source():
         raise AssertionError("Unexpected SQL access")
 
 
-def expect_connection_denial(args, override, *, hba=False):
+def expect_connection_denial(args, override, *, hba=None):
     import psycopg2
     try:
         connection = psycopg2.connect(**{**args, **override})
     except psycopg2.OperationalError as exc:
         if hba:
-            require("pg_hba.conf rejects connection" in str(exc))
+            require(hba in str(exc))
     else:
         connection.close()
         raise AssertionError("Unexpected SQL access")
@@ -137,7 +155,9 @@ def sql_transport():
         ("physical-replication", {"replication": "true", "dbname": "replication"}),
     ):
         stage("hba-" + name)
-        expect_connection_denial(args, override, hba=True)
+        reason = ("pg_hba.conf rejects replication connection" if name == "physical-replication"
+                  else "pg_hba.conf rejects connection")
+        expect_connection_denial(args, override, hba=reason)
     for name, statement in (
         ("documents", "SELECT * FROM careerops.cv_documents"),
         ("profiles", "SELECT * FROM careerops.profiles"),
@@ -167,7 +187,7 @@ def main():
     probes = {"https": https_peer, "listener": listener_denied,
               "alternate": alternate_source, "sql": sql_transport}
     mode = sys.argv[1]
-    require(mode in probes)
+    require(len(sys.argv) == 2 and mode in probes)
     if mode != "sql":
         stage("peer-runtime-guard")
         from careerops.review_runtime import runtime_guard
