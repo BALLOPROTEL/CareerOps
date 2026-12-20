@@ -8,12 +8,19 @@ tenant, path, source, credential, mode or template enters the engine.
 from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler
 import json
+import re
 from threading import Lock
 
 from careerops.discovery import Offer
 from careerops.review_batch import prepare_review_batch
 
 REVIEW_PATH = "/v1/review-batch"
+_HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+_HEADER_VALUE = re.compile(r"[\t\x20-\x7e]*")
+_REQUEST_LINES = tuple(
+    f"POST {REVIEW_PATH} HTTP/{version}\r\n".encode("ascii")
+    for version in ("1.0", "1.1")
+)
 
 
 def _validated_summary(report):
@@ -79,8 +86,20 @@ def make_review_handler(repository_scope, offers, token):
             self._json(code, {"error": "invalid_request"})
 
         def do_POST(self):
-            if self.path != REVIEW_PATH:
+            # BaseHTTPRequestHandler normalizes a leading double slash. Require
+            # the original wire target (and request-line framing), not just path.
+            if self.raw_requestline not in _REQUEST_LINES or self.path != REVIEW_PATH:
                 self._json(404, {"error": "not_found"})
+                return
+            # HTTPMessage is based on the permissive email parser: malformed
+            # fields can hide later framing/auth headers in its payload. Reject
+            # defects, payloads, obsolete folding and invalid octets before auth
+            # and before opening the repository.
+            if (self.headers.defects or self.headers.get_payload()
+                    or any(not _HEADER_NAME.fullmatch(name)
+                           or not _HEADER_VALUE.fullmatch(value)
+                           for name, value in self.headers.raw_items())):
+                self._json(400, {"error": "invalid_request"})
                 return
             auth = self.headers.get_all("Authorization", [])
             if len(auth) != 1 or not compare_digest(auth[0].encode("utf-8"), expected):

@@ -283,15 +283,23 @@ class N8nStatusBridgeTests(unittest.TestCase):
         bridge_ca, bridge_ca_key = root / "bridge-ca.crt", root / "bridge-ca.key"
         bridge_cert, bridge_key, bridge_csr = root / "bridge.crt", root / "bridge.key", root / "bridge.csr"
         bridge_ext = root / "bridge.ext"
-        bridge_ext.write_text(f"subjectAltName=DNS:{BRIDGE_HOST}\nbasicConstraints=CA:FALSE\n"
-                              "extendedKeyUsage=serverAuth\n")
+        bridge_ext.write_text(f"subjectAltName=DNS:{BRIDGE_HOST}\n"
+                              "basicConstraints=critical,CA:FALSE\n"
+                              "keyUsage=critical,digitalSignature,keyEncipherment\n"
+                              "extendedKeyUsage=serverAuth\n"
+                              "subjectKeyIdentifier=hash\n"
+                              "authorityKeyIdentifier=keyid,issuer\n")
         openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
                 "-subj", "/CN=CareerOps-CI-Bridge-CA", "-keyout", bridge_ca_key, "-out", bridge_ca,
-                "-addext", "basicConstraints=critical,CA:TRUE")
+                "-addext", "basicConstraints=critical,CA:TRUE",
+                "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+                "-addext", "subjectKeyIdentifier=hash")
         openssl("req", "-new", "-newkey", "rsa:2048", "-nodes",
                 "-subj", f"/CN={BRIDGE_HOST}", "-keyout", bridge_key, "-out", bridge_csr)
         openssl("x509", "-req", "-in", bridge_csr, "-CA", bridge_ca, "-CAkey", bridge_ca_key,
                 "-CAcreateserial", "-days", "1", "-extfile", bridge_ext, "-out", bridge_cert)
+        openssl("verify", "-x509_strict", "-purpose", "sslserver",
+                "-verify_hostname", BRIDGE_HOST, "-CAfile", bridge_ca, bridge_cert)
         bridge_ca.chmod(0o644)
         token = secrets.token_urlsafe(32)
         responses = []

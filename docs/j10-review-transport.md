@@ -8,6 +8,10 @@ fournis côté service de confiance ; jamais par la requête. Le credential Bear
 est dédié, distinct du lecteur de statut ; la comparaison est en temps constant.
 Absence de query, corps, transfert fragmenté et Expect. Les méthodes autres que
 POST, mauvais credential ou route inconnue sont refusés avant toute lecture.
+La cible est vérifiée sur la ligne de requête brute HTTP/1.0 ou HTTP/1.1 ;
+les doubles slashs normalisés, les en-têtes mal formés, repliés ou contenant
+des caractères hors ASCII imprimable (sauf tabulation) sont rejetés avant
+l'authentification et l'ouverture du dépôt. Tests de régression sur socket brut.
 Un seul calcul simultané par fabrique, refus 429 en cas de contention. Les
 erreurs n'exposent ni détail SQL, ni contenu privé, ni credential.
 
@@ -24,7 +28,9 @@ soumission. Le contrôle reste observationnel, sans verrou de quota.
 Le harnais J02 utilise le vrai n8n et le vrai PostgreSQL **jetables**, le
 lecteur de statut TLS existant (inchangé), puis un deuxième listener HTTPS
 éphémère sur le réseau interne CI, port distinct, token distinct, même
-certificat hôte synthétique. Le workflow manuel non publié utilise le gate
+certificat hôte synthétique. La CA et le certificat de test déclarent leurs
+usages et identifiants de clé, vérifiés via OpenSSL en mode X.509 strict
+avec nom d'hôte et usage serveur ; aucune vérification TLS désactivée. Le workflow manuel non publié utilise le gate
 existant et enchaîne le POST de revue si autorisé. Un second IF vérifie les
 huit champs exacts de la réponse ; aucune donnée documentaire dans le
 workflow. Test token du lecteur refusé par le deuxième listener, et refus

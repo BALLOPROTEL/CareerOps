@@ -1,7 +1,8 @@
 from contextlib import contextmanager
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPResponse
 from http.server import ThreadingHTTPServer
 import json
+import socket
 from threading import Event, Thread
 import unittest
 from unittest.mock import Mock, patch
@@ -49,6 +50,59 @@ class ReviewHTTPTests(unittest.TestCase):
             return response.status, json.loads(raw) if raw else None
         finally:
             conn.close()
+
+    def raw_call(self, target, header_bytes, body=b"", *, version=b"HTTP/1.1"):
+        with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=5) as conn:
+            conn.sendall(b"POST " + target + b" " + version + b"\r\n"
+                         + header_bytes + b"\r\n" + body)
+            response = HTTPResponse(conn)
+            try:
+                response.begin()
+                self.assertEqual(response.getheader("Cache-Control"), "no-store")
+                self.assertEqual(response.getheader("Connection"), "close")
+                return response.status, json.loads(response.read())
+            finally:
+                response.close()
+
+    def test_raw_target_rejected_before_scope(self):
+        headers = b"Authorization: " + AUTH["Authorization"].encode("ascii") + b"\r\n"
+        for target in (b"//v1/review-batch", b"///v1/review-batch",
+                       b"http://localhost/v1/review-batch", b"/v1/%72eview-batch",
+                       b"/v1/review-batch?x=1", b"/v1/review-batch/"):
+            with self.subTest(target=target):
+                self.assertEqual(self.raw_call(target, headers),
+                                 (404, {"error": "not_found"}))
+        self.assertEqual(self.opened, 0)
+
+    def test_malformed_header_cannot_hide_auth_or_framing(self):
+        auth = b"Authorization: " + AUTH["Authorization"].encode("ascii") + b"\r\n"
+        target = REVIEW_PATH.encode("ascii")
+        malformed = b"Invalid Header: value\r\n"
+        for headers, body in (
+            (auth + malformed + b"Content-Length: 4\r\n", b"body"),
+            (auth + malformed + b"Transfer-Encoding: chunked\r\n", b"0\r\n\r\n"),
+            (auth + malformed + b"Authorization: Bearer other\r\n", b""),
+            (auth + b"InvalidHeader\r\nContent-Length: 4\r\n", b"body"),
+            (auth + b"X-Test: ok\r\n folded\r\n", b""),
+            (b" folded\r\n" + auth, b""),
+            (auth + b"X-Test: bad\x00value\r\n", b""),
+            (auth + b"X-Test: bad\x7fvalue\r\n", b""),
+            (auth + b"Content-Length: 0\r\nContent-Length: 0\r\n", b""),
+        ):
+            with self.subTest(headers=headers):
+                self.assertEqual(self.raw_call(target, headers, body),
+                                 (400, {"error": "invalid_request"}))
+        self.assertEqual(self.opened, 0)
+
+    def test_raw_exact_target_and_valid_headers_accepted(self):
+        auth = b"Authorization: " + AUTH["Authorization"].encode("ascii") + b"\r\n"
+        with patch("careerops.review_batch.compose_draft", return_value=bundle()):
+            for version in (b"HTTP/1.0", b"HTTP/1.1"):
+                status, result = self.raw_call(REVIEW_PATH.encode("ascii"),
+                                               auth + b"Content-Length: 0\r\n", version=version)
+                self.assertEqual(status, 200)
+                self.assertEqual(result["applications_sent"], 0)
+        self.assertEqual(self.opened, 2)
 
     def test_exact_aggregate_no_private_data(self):
         with patch("careerops.review_batch.compose_draft", return_value=bundle()):

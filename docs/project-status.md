@@ -35,7 +35,13 @@ quota et restauration chiffrée PASS. Aucun déploiement VPS.
 
 Prochaine tranche : transport privé de demande de revue sans corps,
 credential séparée, huit champs agrégés stricts, gate serveur indépendant.
-Qualification CI n8n jetable proposée, non déployée. Reste notamment la
+Qualification CI n8n jetable proposée (#43), non déployée. Premier passage
+CI 4/5 : J02 bloqué par le certificat HTTPS de test (usage de clé absent
+avec validation X.509 stricte). Deux observations P2 de revue Codex :
+en-têtes mal formés masquant les champs suivants, et cible double slash
+normalisée. Correctifs et tests de régression locaux PASS (22 tests du
+périmètre disponible), OpenSSL X.509 strict PASS ; nouvelle CI et revue
+requises avant fusion. Aucun changement de TLS live. Reste notamment la
 composition côté service de confiance avec nouvelle identité SQL dédiée,
 sans étendre les lecteurs existants, puis la source autorisée et le
 stockage privé. Le statut documentaire V3 validé reste fidèle, aucun
