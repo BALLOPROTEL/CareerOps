@@ -1,6 +1,8 @@
 # J10 — prochaine recette intégrée du runtime Docker (qualification CI proposée)
 
-Cette recette CI doit s'adosser à la PR #50 qualifiée, sans reconstruire
+La PR #50 est fusionnée : les six workflows post-fusion du main
+`ed060a9f41441f2ed778d28971c4c4dc9886881c` ont réussi.
+Cette recette CI doit s'adosser à cette baseline, sans reconstruire
 l'image entre le scan et son exécution. Le manifeste qualification.sha256,
 la source Git et l'identité de l'image doivent être vérifiés ; charger
 l'archive exacte et vérifier de nouveau son identité avant le démarrage.
@@ -14,7 +16,10 @@ l'archive exacte et vérifier de nouveau son identité avant le démarrage.
 - Deux réseaux Docker internes supplémentaires, distincts et sans port
   publié. PostgreSQL est sur réseau DB uniquement (en plus de sa baseline
   de test), runtime sur les deux, client de recette jetable sur le réseau app seulement.
+  Les plages sont proposées par Docker IPAM puis recréées explicitement et
+  vérifiées pour les IP de fixture ; aucune IP hôte codée en dur.
   CA PostgreSQL et CA HTTPS distinctes. TLS PostgreSQL avant HBA hostssl,
+  certificats dans un répertoire privé PGDATA (0700, fichiers 0600),
   lecteur NOLOGIN avant activation synthétique, source exacte /32 et
   refus autres rôles/replication sur le nouveau réseau.
 - Trois montages de runtime 10002:10002 strictement RO, contenu fictif
@@ -45,3 +50,8 @@ l'archive exacte et vérifier de nouveau son identité avant le démarrage.
    stockage et provenance réelle restent à qualifier.
 
 Cette page ne certifie pas l'exécution ni n'autorise le déploiement. La CI doit exécuter le harnais après le smoke et l'archivage des preuves de la même image ; ces preuves ne constituent pas une qualification intégrée si cette étape échoue.
+
+En cas d'échec d'une sonde, seuls le nom de l'étape et la classe d'erreur
+fictive sont journalisés : jamais le contenu SQL, les secrets, les réponses
+privées ou les exceptions brutes. Les sondes vérifient les protections du
+processus et les refus explicites sans assouplir les conditions du runtime.
