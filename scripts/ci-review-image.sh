@@ -55,7 +55,7 @@ scanner_id=$(docker image inspect --format '{{.Id}}' "$scanner")
 printf '%s\n' "$scanner" > "$out/scanner.digest"
 printf '%s\n' "$scanner_id" > "$out/scanner.id"
 docker run --rm --pull never --network none "$scanner" --version > "$out/scanner.version"
-test -s "$out/scanner.version"
+[[ -s "$out/scanner.version" ]]
 scan_started=$(date -u +%FT%TZ)
 rc=0
 docker run --rm --pull never --mount "type=bind,source=$out,target=/scan,readonly" "$scanner" image \
