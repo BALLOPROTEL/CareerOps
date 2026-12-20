@@ -74,8 +74,9 @@ for statement in 'SELECT careerops.operator_dashboard_activity();' 'SELECT * FRO
   fi
 done
 echo "PASS: independent n8n bridge ACL restored; NOLOGIN, no credential, dashboard and private data denied"
-# The review identity is deliberately NOLOGIN in this slice. Restore only its
-# exact three ACLs and tenant binding; no secret, membership or broad role.
+# CI alone enabled a synthetic TLS LOGIN; restoration must neutralize it.
+[[ "$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_review_reader' AND rolcanlogin AND rolpassword LIKE 'SCRAM-SHA-256%';")" = 1 ]]
+# Restore its exact three ACLs and tenant binding, no secret or broad role.
 [[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_review_reader' AND NOT rolcanlogin AND rolpassword IS NULL")" = 1 ]]
 [[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid IN (m.member,m.roleid) WHERE r.rolname='careerops_review_reader';")" = 0 ]]
 for function in operator_review_status operator_review_profile operator_review_document; do

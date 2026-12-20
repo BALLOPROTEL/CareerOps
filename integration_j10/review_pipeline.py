@@ -1,10 +1,9 @@
 """Trusted CI harness: after an actual n8n gate, exercise private review.
 
-Only the test harness reads the full fixture profile through the private
-NOLOGIN composition role. The ephemeral endpoint returns aggregate counts.
-No actual LOGIN, production credential or reader privilege expansion.
+The test harness uses a dedicated synthetic TLS LOGIN in disposable CI only.
+The ephemeral endpoint returns aggregate counts, never private documents.
+No production credential or reader privilege expansion.
 """
-from contextlib import contextmanager
 from dataclasses import replace
 from http.client import HTTPResponse
 from http.server import HTTPServer
@@ -12,39 +11,11 @@ import json
 import os
 import socket
 import ssl
-from uuid import UUID
 
 from careerops.discovery import Board, parse_feed
 from careerops.review_batch import prepare_review_batch
 from careerops.review_http import REVIEW_PATH, make_review_handler
 from test_postgres import db
-
-
-class FixtureReadRepository:
-    def __init__(self, tenant):
-        self.tenant_id = str(UUID(tenant))
-
-    def _read(self, function):
-        # Fixed no-argument tenant-bound functions; no client-supplied SQL. A new read-only
-        # transaction per lookup preserves observation of committed state changes.
-        wrappers = {"approved_profile": "operator_review_profile",
-                    "simulation_status": "operator_review_status",
-                    "approved_cv_document": "operator_review_document"}
-        if function not in wrappers:
-            raise AssertionError("Unexpected CI function")
-        return json.loads(db("BEGIN READ ONLY; SET LOCAL ROLE careerops_review_reader; "
-                             f"SELECT careerops.{wrappers[function]}(); ROLLBACK;"))
-
-    def approved_profile(self):
-        return self._read("approved_profile")
-
-    def simulation_status(self):
-        return self._read("simulation_status")
-
-    def _scalar(self, statement, params):
-        if statement != "SELECT careerops.approved_cv_document(%s::uuid)" or params != (self.tenant_id,):
-            raise AssertionError("Unexpected CI read")
-        return self._read("approved_cv_document")
 
 
 def fixture_offers():
@@ -69,10 +40,11 @@ EXPECTED = {"result": "REVIEW_ONLY", "offers": 4, "drafts": 1, "review": 1,
             "duplicate": 1, "deferred": 1, "reservations_created": 0, "applications_sent": 0}
 
 
-def prove_review_after_gate(test, tenant):
-    repo = FixtureReadRepository(tenant)
+def prove_review_after_gate(test, tenant, repository_scope):
     before = counters(tenant)
-    report = prepare_review_batch(repo, fixture_offers())
+    with repository_scope() as repo:
+        report = prepare_review_batch(repo, fixture_offers())
+        test.assertEqual(repo.simulation_status()["applications_sent"], 0)
     test.assertEqual(report.summary(), EXPECTED)
     draft = next(item.bundle for item in report.items if item.bundle is not None)
     test.assertTrue(draft.pdf.startswith(b"%PDF-"))
@@ -80,27 +52,21 @@ def prove_review_after_gate(test, tenant):
     test.assertNotIn("unverified", draft.selected_fact_ids)
     test.assertNotIn("PRIVATE-CONTACT-FIXTURE", json.dumps(report.summary()))
     test.assertEqual(counters(tenant), before)
-    test.assertEqual(repo.simulation_status()["applications_sent"], 0)
     print("PASS: real n8n gate followed by trusted fixture feed/PDF/message review; no SQL writes or sends",
           flush=True)
 
 
-def prove_review_blocked(test, tenant):
-    repo = FixtureReadRepository(tenant)
-    with test.assertRaises(PermissionError):
+def prove_review_blocked(test, repository_scope):
+    with repository_scope() as repo, test.assertRaises(PermissionError):
         prepare_review_batch(repo, [])
 
 
-def build_fixture_review_server(tenant, token, address, cert, key, observed):
+def build_fixture_review_server(repository_scope, token, address, cert, key, observed):
     """Single worker HTTPS listener in the disposable CI network ONLY."""
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("COMPOSE_PROJECT_NAME") != "careerops-j02-ci":
         raise RuntimeError("Disposable CI only")
 
-    @contextmanager
-    def scope():
-        yield FixtureReadRepository(tenant)
-
-    base = make_review_handler(scope, fixture_offers(), token)
+    base = make_review_handler(repository_scope, fixture_offers(), token)
 
     class ObservedHandler(base):
         def _json(self, code, payload):
