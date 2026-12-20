@@ -55,3 +55,9 @@ En cas d'échec d'une sonde, seuls le nom de l'étape et la classe d'erreur
 fictive sont journalisés : jamais le contenu SQL, les secrets, les réponses
 privées ou les exceptions brutes. Les sondes vérifient les protections du
 processus et les refus explicites sans assouplir les conditions du runtime.
+
+Les tests négatifs de réplication exigent le refus HBA spécifique à la
+réplication physique (distinct du refus HBA de connexion ordinaire). Les
+clients ne peuvent choisir que des alias DNS et des requêtes de fixture
+fixes ; l'IP de chaque alias est affectée par le harnais sur son réseau
+interne. Une destination arbitraire est refusée avant connexion.
