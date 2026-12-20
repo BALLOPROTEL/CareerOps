@@ -52,19 +52,40 @@ tables, aucun élargissement des lecteurs existants. Correction du SQLSTATE
 42809 par CASE sur les types d'objets (provision et restauration), refus
 réel de lecture d'une séquence, refus inter-tenant, restauration ACL,
 n8n HTTPS → moteur de revue privé et zéro écriture/envoi : PASS.
-CI post-fusion encore à terminer au moment de ce relevé. Aucun déploiement VPS.
+CI post-fusion 5/5 PASS, y compris preuve PostgreSQL réelle et restauration
+ACL. Aucun déploiement VPS.
 
-**Tranche suivante proposée** : adaptateur Python de composition au
-moindre privilège, trois projections SQL fixes, connexion TLS verify-full
-avec adresse privée, transaction READ COMMITTED en lecture seule, rollback
-et fermeture systématiques. Recette CI avec LOGIN et SCRAM exclusivement
-synthétiques, refus transport, ACL et restauration NOLOGIN ; tests du
-changement d'arrêt d'urgence visible entre lectures. L'endpoint HTTPS de
-recette doit utiliser cet adaptateur au lieu d'un SET ROLE privilégié.
-Pas de nouveau service ni d'activation VPS. Source live, credentials,
-stockage privé, supervision et revue opérateur restent à qualifier.
-L'arrêt d'urgence de production n'est pas touché. Les contrôles
-observatoires ne sont pas une réservation transactionnelle.
+**#45 fusionnée** : main `afb448a3c16dc108454024d2abfb75bbd3703a06`,
+CI PR 6/6 PASS, 128 tests unitaires, revue de code Codex du head exact
+`cf93433cf107039be716967d277b2feab3cb03e3` sans finding, Sonar Quality
+Gate PASS (couverture non instrumentée). Adaptateur Python de composition
+au moindre privilège : trois projections SQL fixes, connexion TLS
+verify-full, source CI /32, transaction READ COMMITTED en lecture seule,
+rollback et fermeture systématiques. LOGIN SCRAM exclusivement synthétique
+dans CI, refus ACL/nom/CA/DB/mot de passe, changement de stop vu entre
+lectures, n8n réel → adaptateur → PostgreSQL → agrégat de revue sans
+écriture/envoi, restauration NOLOGIN : preuves J02 PASS. CI post-fusion
+6/6 PASS, preuves J02 réelles et restauration NOLOGIN confirmées.
+Aucune activation VPS.
+
+**Tranche suivante proposée** : bibliothèque d'écoute HTTPS privée de
+composition (pas d'entrypoint ni de déploiement), TLS 1.2+, quatre workers
+bornés, une génération simultanée, jeton et identité TLS séparés du
+pont de statut. Recette CI avec deux CA HTTPS distinctes, rejet du
+certificat/nom de statut pour la revue, et n8n réel sur le nouveau
+listener. Première CI #46 : 4/5 PASS, J02 réel PASS avec refus de la
+CA de revue absente, zéro écriture/envoi, restauration NOLOGIN. 132/133
+tests : échec d'une assertion EOF stricte malgré une alerte TLS fatale
+valide au rejet du clair. Correction du test seulement : POST clair avec
+credential valide, fermeture/reset ou exactement une alerte TLS fatale
+bornée suivie d'une fermeture, aucun accès SQL, service HTTPS sain ;
+contrôle des réponses malformées. Nouvelle CI et revue exigées. Pas de nouvelle
+source réelle, stockage documentaire, LOGIN live ou envoi. Les limites
+de durée et de débit, l'isolation réseau, l'entrypoint privé, les
+credentials, la sélection de sources autorisées et le stockage privé
+restent à qualifier avant tout déploiement. L'arrêt d'urgence live
+n'est pas touché ; contrôles observatoires et quota ne remplacent pas
+les réservations atomiques.
 
 ## Référence opérationnelle et travaux en cours
 

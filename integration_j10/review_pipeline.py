@@ -6,15 +6,16 @@ No production credential or reader privilege expansion.
 """
 from dataclasses import replace
 from http.client import HTTPResponse
-from http.server import HTTPServer
 import json
 import os
 import socket
 import ssl
+from unittest.mock import patch
 
 from careerops.discovery import Board, parse_feed
 from careerops.review_batch import prepare_review_batch
 from careerops.review_http import REVIEW_PATH, make_review_handler
+from careerops.review_service import build_https_review
 from test_postgres import db
 
 
@@ -62,37 +63,23 @@ def prove_review_blocked(test, repository_scope):
 
 
 def build_fixture_review_server(repository_scope, token, address, cert, key, observed):
-    """Single worker HTTPS listener in the disposable CI network ONLY."""
+    """Actual private review TLS listener in the disposable CI network ONLY."""
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("COMPOSE_PROJECT_NAME") != "careerops-j02-ci":
         raise RuntimeError("Disposable CI only")
 
-    base = make_review_handler(repository_scope, fixture_offers(), token)
+    def observe_handler(scope, offers, secret):
+        base = make_review_handler(scope, offers, secret)
 
-    class ObservedHandler(base):
-        def _json(self, code, payload):
-            observed.append((code, payload))
-            super()._json(code, payload)
+        class ObservedHandler(base):
+            def _json(self, code, payload):
+                observed.append((code, payload))
+                super()._json(code, payload)
 
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    context.load_cert_chain(cert, key)
+        return ObservedHandler
 
-    class FixtureServer(HTTPServer):
-        request_queue_size = 4
-
-        def get_request(self):
-            raw, peer = super().get_request()
-            raw.settimeout(5)
-            try:
-                return context.wrap_socket(raw, server_side=True), peer
-            except BaseException:
-                raw.close()
-                raise
-
-        def handle_error(self, request, peer):
-            pass
-
-    return FixtureServer((address, 0), ObservedHandler)
+    with patch("careerops.review_service.make_review_handler", side_effect=observe_handler):
+        return build_https_review(repository_scope, fixture_offers(), token,
+                                  address=address, cert_file=cert, key_file=key)
 
 
 def direct_review_request(address, port, host, ca, token):

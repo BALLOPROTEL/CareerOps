@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import runpy
 import secrets
+import ssl
 import subprocess
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -25,6 +26,7 @@ from review_pipeline import (EXPECTED, build_fixture_review_server, counters,
                              direct_review_request, prove_review_after_gate, prove_review_blocked)
 from careerops.status_http import make_status_handler
 from careerops.review_http import REVIEW_PATH
+from careerops.review_service import REVIEW_HOST
 from careerops.review_repository import (REVIEW_ROLE, make_review_scope, review_connection_factory)
 from careerops.dashboard_activity import read_activity
 from careerops.dashboard_service import connection_factory, DB_HOST, build_server
@@ -472,13 +474,31 @@ class N8nStatusBridgeTests(unittest.TestCase):
         self.addCleanup(thread.join, 5)
         self.addCleanup(server.shutdown)
 
-        # Separate ephemeral review endpoint on the same isolated CI network.
-        # It shares the synthetic host TLS identity, not the status credential.
+        # Dedicated review host and CA, distinct from both database and status CA.
+        # n8n receives only public CA certificates; no DB password or TLS key.
+        review_ca, review_ca_key = root / "review-ca.crt", root / "review-ca.key"
+        review_cert, review_key, review_csr = root / "review.crt", root / "review.key", root / "review.csr"
+        review_ext = root / "review.ext"
+        review_ext.write_text(bridge_ext.read_text().replace(BRIDGE_HOST, REVIEW_HOST))
+        openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                "-subj", "/CN=CareerOps-CI-Review-CA", "-keyout", review_ca_key, "-out", review_ca,
+                "-addext", "basicConstraints=critical,CA:TRUE",
+                "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+                "-addext", "subjectKeyIdentifier=hash")
+        openssl("req", "-new", "-newkey", "rsa:2048", "-nodes",
+                "-subj", f"/CN={REVIEW_HOST}", "-keyout", review_key, "-out", review_csr)
+        openssl("x509", "-req", "-in", review_csr, "-CA", review_ca, "-CAkey", review_ca_key,
+                "-CAcreateserial", "-days", "1", "-extfile", review_ext, "-out", review_cert)
+        openssl("verify", "-x509_strict", "-purpose", "sslserver",
+                "-verify_hostname", REVIEW_HOST, "-CAfile", review_ca, review_cert)
+        trust_bundle = root / "n8n-ca.pem"
+        trust_bundle.write_bytes(bridge_ca.read_bytes() + review_ca.read_bytes())
+        trust_bundle.chmod(0o644)
         review_token = secrets.token_urlsafe(32)
         self.assertNotEqual(review_token, token)
         review_responses = []
         review_server = build_fixture_review_server(
-            review_scope, review_token, gateway, bridge_cert, bridge_key, review_responses)
+            review_scope, review_token, gateway, review_cert, review_key, review_responses)
         review_thread = Thread(target=review_server.serve_forever, daemon=True)
         review_thread.start()
         self.addCleanup(review_server.server_close)
@@ -490,7 +510,7 @@ class N8nStatusBridgeTests(unittest.TestCase):
         workflow, node = factory["workflow"], factory["node"]
 
         def run_case(case, secret, expected_code, allowed, *, target=BRIDGE_HOST,
-                     trusted=True, review_secret=None, expected_review=None):
+                     trusted=True, review_secret=None, expected_review=None, review_trusted=True):
             responses.clear()
             review_responses.clear()
             url = f"https://{target}:{server.server_port}/v1/simulation-status"
@@ -509,7 +529,7 @@ class N8nStatusBridgeTests(unittest.TestCase):
             review["type"], review["typeVersion"] = "n8n-nodes-base.httpRequest", 4.2
             review["parameters"] = {
                 "method": "POST",
-                "url": f"https://{BRIDGE_HOST}:{review_server.server_port}{REVIEW_PATH}",
+                "url": f"https://{REVIEW_HOST}:{review_server.server_port}{REVIEW_PATH}",
                 "sendHeaders": True,
                 "headerParameters": {"parameters": [{"name": "Authorization",
                     "value": "Bearer " + (review_token if review_secret is None else review_secret)}]},
@@ -544,11 +564,12 @@ class N8nStatusBridgeTests(unittest.TestCase):
                 source.chmod(0o644)
                 name = network + "-" + case
                 trust = ["-e", "NODE_EXTRA_CA_CERTS=/fixtures/bridge-ca.crt",
-                         "-v", str(bridge_ca) + ":/fixtures/bridge-ca.crt:ro"] if trusted else []
+                         "-v", str(trust_bundle if review_trusted else bridge_ca) + ":/fixtures/bridge-ca.crt:ro"] if trusted else []
                 try:
                     result = docker("run", "--rm", "--name", name,
                         "--network", network, "--cap-drop", "ALL",
                         "--add-host", f"{BRIDGE_HOST}:{gateway}",
+                        "--add-host", f"{REVIEW_HOST}:{gateway}",
                         "--add-host", f"wrong.internal:{gateway}",
                         *trust,
                         "--security-opt", "no-new-privileges",
@@ -578,10 +599,10 @@ class N8nStatusBridgeTests(unittest.TestCase):
                     self.assertTrue("CAREEROPS_REVIEW_EXACT" in logs, f"{case}: missing exact review marker")
                 else:
                     self.assertNotEqual(result.returncode, 0, f"{case}: unexpectedly accepted")
-                    if expected_code == 200 and expected_review is None:
+                    if expected_code == 200 and expected_review is None and review_trusted:
                         self.assertTrue("CAREEROPS_GATE_BLOCKED" in logs, f"{case}: missing block marker")
-                    if expected_code is None:
-                        # No HTTP request reached the server; require actual TLS
+                    if expected_code is None or not review_trusted:
+                        # No HTTP request reached the rejected TLS listener; require actual TLS
                         # error evidence, not a workflow import/runtime error.
                         self.assertTrue(any(marker in logs.lower() for marker in
                                             ("certificate", "cert_altname", "self signed", "unable to verify", "altname", "tls")),
@@ -622,7 +643,12 @@ class N8nStatusBridgeTests(unittest.TestCase):
         prove_review_blocked(self, review_scope)
         def direct(secret):
             return direct_review_request(gateway, review_server.server_port,
-                                         BRIDGE_HOST, bridge_ca, secret)
+                                         REVIEW_HOST, review_ca, secret)
+        # Verify the review TLS identity independently before opening SQL.
+        for wrong_host, wrong_ca in ((REVIEW_HOST, bridge_ca), (BRIDGE_HOST, review_ca)):
+            with self.assertRaises(ssl.SSLCertVerificationError):
+                direct_review_request(gateway, review_server.server_port,
+                                      wrong_host, wrong_ca, review_token)
         self.assertEqual(direct(review_token), (409, {"error": "review_blocked"}))
         self.assertEqual(reservations(), 0)
         controls(T, False, 1)
@@ -637,6 +663,11 @@ class N8nStatusBridgeTests(unittest.TestCase):
         self.assertEqual(direct(token), (401, {"error": "unauthorized"}))
         self.assertEqual(counters(T), before_review)
         print("PASS: status credential rejected by separate review endpoint", flush=True)
+        run_case("reviewuntrusted", token, 200, False, review_trusted=False)
+        self.assertEqual(counters(T), before_review)
+        print("PASS: independent review HTTPS hostname and CA; status-only trust cannot reach review SQL",
+              flush=True)
+
         self.assertEqual(reservations(), 0, "read-only review must not consume quota")
         run_case("unauthorized", "invalid-" + secrets.token_urlsafe(32), 401, False)
         run_case("wronghost", token, None, False, target="wrong.internal")
