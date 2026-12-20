@@ -26,10 +26,26 @@ qualification de sécurité alternative #41 documentée, pas de substitution
 à un résultat Codex absent. Simulation, stop actif, zéro envoi CareerOps,
 automatisation ChatGPT préservée. Aucun connecteur externe autorisé.
 
-Prochaine tranche : préparation de dossiers privés J03–J04, recette
-séquentielle n8n/HTTPS/SQL → harnais Python de revue sur fixtures. Le
-transport métier d'exécution n8n → Python reste distinct et non déployé.
-Le statut documentaire V3 validé reste fidèle, aucun import automatique.
+**#42 fusionnée et certifiée** : main `90df07edd97ecb3658c7d321b304c792600aac03`,
+CI PR et post-fusion 5/5 PASS, 113 tests unitaires, revue de code Codex
+orientée sécurité sans findings, Sonar Quality Gate PASS (couverture
+non instrumentée). Recette réelle n8n/HTTPS/SQL → harnais Python de revue
+sur fixtures approuvées, PDF/message, aucun effet métier, vingt dossiers,
+quota et restauration chiffrée PASS. Aucun déploiement VPS.
+
+Prochaine tranche : transport privé de demande de revue sans corps,
+credential séparée, huit champs agrégés stricts, gate serveur indépendant.
+Qualification CI n8n jetable proposée (#43), non déployée. Premier passage
+CI 4/5 : J02 bloqué par le certificat HTTPS de test (usage de clé absent
+avec validation X.509 stricte). Deux observations P2 de revue Codex :
+en-têtes mal formés masquant les champs suivants, et cible double slash
+normalisée. Correctifs et tests de régression locaux PASS (22 tests du
+périmètre disponible), OpenSSL X.509 strict PASS ; nouvelle CI et revue
+requises avant fusion. Aucun changement de TLS live. Reste notamment la
+composition côté service de confiance avec nouvelle identité SQL dédiée,
+sans étendre les lecteurs existants, puis la source autorisée et le
+stockage privé. Le statut documentaire V3 validé reste fidèle, aucun
+import automatique.
 
 ## Référence opérationnelle et travaux en cours
 
