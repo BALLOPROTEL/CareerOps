@@ -4,12 +4,15 @@ No live host, credentials, data, external source or deployment. Run only on
 a fresh GitHub-hosted CI runner after the candidate image proof succeeds.
 """
 from contextlib import ExitStack
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from ipaddress import ip_address, ip_network
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import secrets
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 from time import sleep
@@ -17,9 +20,6 @@ from time import sleep
 PROJECT = "careerops-j02-ci"
 DB_NET = "careerops-review-int-db"
 APP_NET = "careerops-review-int-app"
-PG_IP = "172.30.244.2"
-REVIEW_DB_IP = "172.30.244.14"
-REVIEW_APP_IP = "172.30.245.14"
 DB_HOST = "careerops-postgres.internal"
 REVIEW_HOST = "careerops-review.internal"
 ROLE = "careerops_review_reader"
@@ -131,14 +131,21 @@ def certificate(root, name, hostname):
     return ca, cert, key
 
 
-def postgres_tls(cert, key, password):
-    for source, target in ((cert, "/tmp/review-ci-server.crt"), (key, "/tmp/review-ci-server.key")):
+def postgres_tls(cert, key, password, topology):
+    # The TLS key is never copied into a publicly writable directory.
+    data_dir = Path(sql("verify database data directory", "SHOW data_directory;"))
+    require(data_dir == Path("/var/lib/postgresql/data"), "Unexpected synthetic PGDATA")
+    tls_dir = data_dir / "review-ci-tls"
+    compose("create private cert directory", "exec", "-T", "-u", "postgres", "postgres",
+            "mkdir", "-m", "700", str(tls_dir))
+    for source, filename in ((cert, "server.crt"), (key, "server.key")):
+        target = str(tls_dir / filename)
         compose("copy synthetic cert", "cp", str(source), "postgres:" + target)
         compose("owner synthetic cert", "exec", "-T", "-u", "root", "postgres", "chown", "postgres:postgres", target)
         compose("mode synthetic cert", "exec", "-T", "-u", "root", "postgres", "chmod", "600", target)
     for statement in (
-        "ALTER SYSTEM SET ssl_cert_file = '/tmp/review-ci-server.crt';",
-        "ALTER SYSTEM SET ssl_key_file = '/tmp/review-ci-server.key';",
+        "ALTER SYSTEM SET ssl_cert_file = 'review-ci-tls/server.crt';",
+        "ALTER SYSTEM SET ssl_key_file = 'review-ci-tls/server.key';",
         "ALTER SYSTEM SET ssl = on;",
         "SELECT pg_reload_conf();",
     ):
@@ -150,9 +157,9 @@ def postgres_tls(cert, key, password):
     else:
         raise FixtureFailure("TLS not ready before HBA")
     rules = (f"local all {ROLE} reject\nlocal replication {ROLE} reject\n"
-             f"hostssl careerops {ROLE} {REVIEW_DB_IP}/32 scram-sha-256\n"
-             f"host replication all 172.30.244.0/28 reject\n"
-             f"host all all 172.30.244.0/28 reject\n"
+             f"hostssl careerops {ROLE} {topology.review_db}/32 scram-sha-256\n"
+             f"host replication all {topology.db_subnet} reject\n"
+             f"host all all {topology.db_subnet} reject\n"
              f"host replication {ROLE} 0.0.0.0/0 reject\n"
              f"host replication {ROLE} ::/0 reject\n"
              f"host all {ROLE} 0.0.0.0/0 reject\n"
@@ -166,15 +173,15 @@ def postgres_tls(cert, key, password):
     require(sql("SCRAM", f"SELECT count(*) FROM pg_authid WHERE rolname='{ROLE}' AND rolcanlogin AND rolpassword LIKE 'SCRAM-SHA-256%';") == "1", "SCRAM")
 
 
-def input_mounts(root, password, token, db_ca, review_cert, review_key):
+def input_mounts(root, password, token, db_ca, review_cert, review_key, topology):
     for name in ("runtime", "input", "approval"):
         (root / name).mkdir(mode=0o700)
     def write(path, value):
         raw = json.dumps(value, allow_nan=False).encode()
         (root / path).write_bytes(raw)
         return raw
-    write("runtime/network.json", {"app": REVIEW_APP_IP, "database": PG_IP,
-          "database_source": REVIEW_DB_IP, "tenant_id": TENANT})
+    write("runtime/network.json", {"app": topology.review_app, "database": topology.pg,
+          "database_source": topology.review_db, "tenant_id": TENANT})
     for name, value in (("postgres-password", password.encode()), ("http-token", token.encode()),
                         ("postgres-ca.pem", db_ca.read_bytes()), ("https-cert.pem", review_cert.read_bytes()),
                         ("https-key.pem", review_key.read_bytes())):
@@ -205,90 +212,81 @@ def input_mounts(root, password, token, db_ca, review_cert, review_key):
     return mounts
 
 
-CLIENT = r"""
-import http.client,json,ssl,sys
-sys.path.insert(0,"/opt/careerops")
-from careerops.n8n_status_bridge_service import no_default_route
-from pathlib import Path
-p=Path("/proc/net/ipv6_route")
-assert no_default_route(Path("/proc/net/route").read_text(), p.read_text() if p.exists() else "")
-x=json.load(sys.stdin)
-ctx=ssl.create_default_context(cafile="/fixture/ca.crt")
-c=http.client.HTTPSConnection(x["host"],8444,context=ctx,timeout=10)
-try:
-    c.request(x["method"],x["path"],body=x["body"],headers={"Authorization":"Bearer "+x["token"]})
-    r=c.getresponse()
-    result=json.loads(r.read(4096))
-    assert r.getheader("Cache-Control")=="no-store" and r.status==x["status"] and result==x["result"]
-    assert x["status"] is not None
-except ssl.SSLCertVerificationError:
-    assert x["status"] is None
-finally:
-    c.close()
-print("PASS: verified client expectation")
-"""
+@dataclass(frozen=True)
+class Topology:
+    db_subnet: str
+    pg: str
+    review_db: str
+    review_app: str
 
 
-def peer(ca, token, status, result, *, method="POST", host=REVIEW_HOST, body=None, path="/v1/review-batch"):
-    request = dict(host=host, method=method, token=token, status=status, result=result, body=body, path=path)
-    return docker("HTTPS peer", "run", "--rm", *LIMITS, "--network", APP_NET,
-                  "--add-host", f"{host}:{REVIEW_APP_IP}",
-                  "--mount", f"type=bind,source={ca},target=/fixture/ca.crt,readonly",
-                  "--entrypoint", "/usr/bin/python3", "-i", IMAGE, "-I", "-B", "-c", CLIENT,
-                  data=json.dumps(request))
+def inspect_private_network(identifier, name):
+    from careerops.dashboard_service import private_ipv4
+    raw = json.loads(docker("inspect private network", "network", "inspect", identifier).stdout)
+    require(len(raw) == 1, "Unexpected network inventory")
+    info = raw[0]
+    require(info["Id"] == identifier and info["Name"] == name and info["Internal"]
+            and info["Driver"] == "bridge" and not info["EnableIPv6"]
+            and not info.get("Containers")
+            and info["Labels"].get("careerops.review-ci") == "synthetic", "Unexpected network topology")
+    configs = info["IPAM"]["Config"]
+    require(len(configs) == 1, "Unexpected network IPAM")
+    config = configs[0]
+    subnet = ip_network(config["Subnet"])
+    gateway = ip_address(config["Gateway"])
+    require(subnet.version == 4 and subnet.prefixlen <= 28
+            and private_ipv4(subnet.network_address) and private_ipv4(subnet.broadcast_address)
+            and gateway in subnet, "Unexpected private network range")
+    return subnet, gateway
 
 
-SQL_PROBE = r"""
-import sys
-sys.path.insert(0,"/opt/careerops")
-from careerops import review_runtime as rt
-from careerops.review_repository import review_connection_factory,make_review_scope,REVIEW_ROLE
-import psycopg2
-rt.runtime_guard()
-data=rt.read_inputs()
-config=rt.network_config(data["network.json"])
-password=rt._token(data["postgres-password"])
-ca=rt.ROOT/"runtime/postgres-ca.pem"
-factory=review_connection_factory(config["database"],ca,password)
-scope=make_review_scope(factory,config["tenant_id"],expected_source=config["database_source"])
-with scope() as repository:
-    assert repository.simulation_status()["emergency_stop"] is True
-    assert repository.approved_profile()["version"]==1
-    assert repository._scalar("SELECT careerops.approved_cv_document(%s::uuid)",(config["tenant_id"],))["name"]=="PRIVATE-CONTACT-FIXTURE"
-from careerops.dashboard_service import DB_HOST
-args=dict(host=DB_HOST,hostaddr=config["database"],port=5432,dbname="careerops",user=REVIEW_ROLE,password=password,
-          connect_timeout=5,sslmode="verify-full",sslrootcert=str(ca),gssencmode="disable")
-for override in ({"sslmode":"disable"},{"host":"wrong.internal"},{"sslrootcert":str(rt.ROOT/"runtime/https-cert.pem")},{"dbname":"postgres"},{"dbname":"n8n"},{"password":"wrong"}):
-    try: c=psycopg2.connect(**{**args,**override})
-    except psycopg2.OperationalError: pass
-    else:
-        c.close()
-        raise AssertionError("Unexpected SQL access")
-for override in ({"user":"postgres"},{"user":"careerops_runtime"},{"user":"careerops_status_reader"},
-                 {"replication":"true","dbname":"replication"}):
+def isolated_network(stack, name):
+    # Ask Docker IPAM for a non-overlapping private range. Recreate it explicitly
+    # because Docker requires a user-configured subnet for fixed fixture IPs.
+    # The disposable runner is exclusive; a conflicting allocation fails closed.
+    options = ("network", "create", "--internal", "--label", "careerops.review-ci=synthetic")
+    identifier = docker("allocate fixture range", *options, name).stdout.strip()
+    require(re.fullmatch(r"[a-f0-9]{64}", identifier), "Invalid allocation ID")
     try:
-        c=psycopg2.connect(**{**args,**override})
-    except psycopg2.OperationalError as exc:
-        assert "pg_hba.conf rejects connection" in str(exc)
-    else:
-        c.close()
-        raise AssertionError("Unexpected HBA access")
-for statement in ("SELECT * FROM careerops.cv_documents","SELECT * FROM careerops.profiles",
-                  "SELECT * FROM careerops.simulation_ledger","SELECT careerops.operator_dashboard_activity()",
-                  "SET ROLE careerops_runtime","CREATE TABLE careerops.unauthorized(id integer)"):
-    c=psycopg2.connect(**args,options="-c default_transaction_read_only=off")
-    try:
-        with c.cursor() as cur:
-            cur.execute("SELECT ssl,host(inet_client_addr()) FROM pg_stat_ssl WHERE pid=pg_backend_pid()")
-            assert cur.fetchone()==(True,config["database_source"])
-            try: cur.execute(statement)
-            except psycopg2.errors.InsufficientPrivilege: pass
-            else: raise AssertionError("Unexpected SQL privilege")
+        subnet, gateway = inspect_private_network(identifier, name)
     finally:
-        c.rollback()
-        c.close()
-print("PASS: actual TLS SQL source and ACL denials")
-"""
+        docker("release fixture allocation", "network", "rm", identifier)
+    identifier = docker("create private network", *options, "--subnet", str(subnet),
+                        "--gateway", str(gateway), name).stdout.strip()
+    require(re.fullmatch(r"[a-f0-9]{64}", identifier), "Invalid network ID")
+    stack.callback(docker, "remove private network", "network", "rm", identifier)
+    require(inspect_private_network(identifier, name) == (subnet, gateway), "Unexpected explicit allocation")
+    addresses = [addr for addr in (subnet[i] for i in range(2, 15))
+                 if addr != gateway and addr != subnet.broadcast_address]
+    require(len(addresses) >= 2, "Insufficient fixture addresses")
+    return subnet, addresses
+
+
+def create_topology(stack):
+    db, db_addresses = isolated_network(stack, DB_NET)
+    app, app_addresses = isolated_network(stack, APP_NET)
+    require(not db.overlaps(app), "Overlapping networks")
+    return Topology(str(db), str(db_addresses[0]), str(db_addresses[-1]), str(app_addresses[-1]))
+
+
+def probe(label, mode, *args, data=None):
+    result = docker(label, *args, data=data, check=False)
+    if result.returncode:
+        # Only a bounded, structured fixture stage and class, never stderr/trace.
+        markers = [line for line in result.stdout.splitlines()
+                   if re.fullmatch(r"REFUS_PROBE:[a-z-]+:[A-Za-z]+", line)]
+        detail = markers[-1] if len(markers) == 1 else "no probe marker"
+        raise FixtureFailure(label + ": " + detail)
+    require(result.stdout.splitlines() == ["PASS_PROBE:" + mode], label + ": invalid proof")
+
+
+def peer(topology, ca, token, status, result, *, method="POST", host=REVIEW_HOST, body=None, path="/v1/review-batch"):
+    request = dict(host=host, method=method, token=token, status=status, result=result, body=body, path=path)
+    probe("HTTPS peer", "https", "run", "--rm", *LIMITS, "--network", APP_NET,
+          "--add-host", f"{host}:{topology.review_app}",
+          "--mount", f"type=bind,source={ca},target=/fixture/ca.crt,readonly",
+          "--entrypoint", "/usr/bin/python3", "-i", IMAGE, "-I", "-B", "-c",
+          Path("scripts/ci-review-image-probes.py").read_text(), "https", data=json.dumps(request))
 
 
 def fill_synthetic_quota():
@@ -315,7 +313,6 @@ def main():
     # Entry point is deliberately fixed and CI-only. No payload from caller.
     require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "Linux",
             "Disposable GitHub CI only")
-    import re
     revision = os.environ.get("GITHUB_SHA", "")
     require(re.fullmatch(r"[a-f0-9]{40}", revision), "Invalid revision")
     require(not Path(".env").exists() and not Path(".env").is_symlink(), "Existing environment")
@@ -368,21 +365,16 @@ def main():
         app_ca, app_cert, app_key = certificate(root, "review", REVIEW_HOST)
         # SQL identity is ephemeral; disable it again even before destroying the clone.
         stack.callback(sql, "neutralize synthetic role", f"ALTER ROLE {ROLE} NOLOGIN PASSWORD NULL;")
-        postgres_tls(db_cert, db_key, password)
+        topology = create_topology(stack)
+        postgres_tls(db_cert, db_key, password, topology)
         pg = compose("postgres identity", "ps", "-q", "postgres").stdout.strip()
         require(re.fullmatch(r"[a-f0-9]{64}", pg), "Invalid postgres container")
-        for name, subnet in ((DB_NET, "172.30.244.0/28"), (APP_NET, "172.30.245.0/28")):
-            network = docker("create private network", "network", "create", "--internal", "--subnet", subnet,
-                             "--label", "careerops.review-ci=synthetic", name).stdout.strip()
-            require(re.fullmatch(r"[a-f0-9]{64}", network), "Invalid network ID")
-            stack.callback(docker, "remove private network", "network", "rm", network)
-            require(docker("inspect private network", "network", "inspect", "--format", "{{.Internal}}", network).stdout.strip()=="true", "Network not internal")
-        docker("attach synthetic postgres", "network", "connect", "--ip", PG_IP, DB_NET, pg)
+        docker("attach synthetic postgres", "network", "connect", "--ip", topology.pg, DB_NET, pg)
         stack.callback(docker, "detach synthetic postgres", "network", "disconnect", DB_NET, pg)
-        mounts = input_mounts(root, password, token, db_ca, app_cert, app_key)
+        mounts = input_mounts(root, password, token, db_ca, app_cert, app_key, topology)
         container = docker("start candidate", "run", "-d", "--name", SERVICE, *LIMITS,
-                           "--network", f"name={DB_NET},ip={REVIEW_DB_IP}",
-                           "--network", f"name={APP_NET},ip={REVIEW_APP_IP}",
+                           "--network", f"name={DB_NET},ip={topology.review_db}",
+                           "--network", f"name={APP_NET},ip={topology.review_app}",
                            *mounts, IMAGE).stdout.strip()
         require(re.fullmatch(r"[a-f0-9]{64}", container), "Invalid runtime container")
         stack.callback(docker, "remove candidate", "rm", "-f", container)
@@ -396,58 +388,38 @@ def main():
             sleep(1)
         else:
             raise FixtureFailure("Runtime did not start")
-        denied_listener = """
-import socket,sys
-try:
-    with socket.create_connection((sys.argv[1],8444),timeout=3):
-        raise SystemExit(1)
-except (ConnectionRefusedError,TimeoutError):
-    print("PASS: no accessible HTTPS listener on database interface")
-"""
-        docker("database interface listener denied", "run", "--rm", *LIMITS, "--network", DB_NET,
-               "--entrypoint", "/usr/bin/python3", IMAGE, "-I", "-B", "-c", denied_listener, REVIEW_DB_IP)
-        other_client = """
-import psycopg2,sys
-x=sys.stdin.read()
-try:
-    c=psycopg2.connect(host="careerops-postgres.internal",hostaddr=sys.argv[1],
-        dbname="careerops",user="careerops_review_reader",password=x,sslmode="verify-full",
-        sslrootcert="/fixture/ca.crt",connect_timeout=5,gssencmode="disable")
-except psycopg2.OperationalError as exc:
-    assert "pg_hba.conf rejects connection" in str(exc)
-    print("PASS: verified alternate source explicitly rejected by HBA")
-else:
-    c.close()
-    raise SystemExit(1)
-"""
-        docker("other database source denied", "run", "--rm", *LIMITS, "--network", DB_NET,
-               "--mount", f"type=bind,source={db_ca},target=/fixture/ca.crt,readonly",
-               "--entrypoint", "/usr/bin/python3", "-i", IMAGE, "-I", "-B", "-c", other_client,
-               PG_IP, data=password)
+        probe_code = Path("scripts/ci-review-image-probes.py").read_text()
+        probe("database interface listener denied", "listener", "run", "--rm", *LIMITS, "--network", DB_NET,
+              "--entrypoint", "/usr/bin/python3", IMAGE, "-I", "-B", "-c", probe_code, "listener", topology.review_db)
+        probe("other database source denied", "alternate", "run", "--rm", *LIMITS, "--network", DB_NET,
+              "--mount", f"type=bind,source={db_ca},target=/fixture/ca.crt,readonly",
+              "--entrypoint", "/usr/bin/python3", "-i", IMAGE, "-I", "-B", "-c", probe_code,
+              "alternate", topology.pg, data=password)
         initial = fingerprint()
-        docker("actual SQL transport", "exec", container, "/usr/bin/python3", "-I", "-B", "-c", SQL_PROBE)
-        peer(app_ca, token, 409, {"error":"review_blocked"})
-        peer(app_ca, "wrong", 401, {"error":"unauthorized"})
-        peer(app_ca, token, 405, {"error":"method_not_allowed"}, method="GET")
-        peer(app_ca, token, 400, {"error":"invalid_request"}, body="x")
-        peer(app_ca, token, None, None, host="wrong.internal")
-        peer(db_ca, token, None, None)
+        probe("actual SQL transport", "sql", "exec", container, "/usr/bin/python3",
+              "-I", "-B", "-c", probe_code, "sql")
+        peer(topology, app_ca, token, 409, {"error":"review_blocked"})
+        peer(topology, app_ca, secrets.token_urlsafe(32), 401, {"error":"unauthorized"})
+        peer(topology, app_ca, token, 405, {"error":"method_not_allowed"}, method="GET")
+        peer(topology, app_ca, token, 400, {"error":"invalid_request"}, body="x")
+        peer(topology, app_ca, token, None, None, host="wrong.internal")
+        peer(topology, db_ca, token, None, None)
         require(fingerprint()==initial, "Denied requests modified business rows")
         print("PASS: exact archived image -> TLS PostgreSQL, actual ACL and HTTPS refusals; stopped; no business writes", flush=True)
         controls(False)
         stack.callback(controls, True)
         before = fingerprint()
-        peer(app_ca, token, 200, EXPECTED)
+        peer(topology, app_ca, token, 200, EXPECTED)
         require(fingerprint()==before, "Review mutated business rows")
         print("PASS: actual image returned exact review aggregate, no business writes", flush=True)
         fill_synthetic_quota()
         before = fingerprint()
-        peer(app_ca, token, 409, {"error":"review_blocked"})
+        peer(topology, app_ca, token, 409, {"error":"review_blocked"})
         require(fingerprint()==before, "Quota denial mutated business rows")
         print("PASS: synthetic quota exhausted, independent review HTTP denied", flush=True)
         controls(True)
         before = fingerprint()
-        peer(app_ca, token, 409, {"error":"review_blocked"})
+        peer(topology, app_ca, token, 409, {"error":"review_blocked"})
         require(fingerprint()==before, "Stop request mutated business rows")
         status = json.loads(sql("final status", f"SELECT careerops.simulation_status('{TENANT}');"))
         require(status["mode"] == "simulation" and status["emergency_stop"] is True
