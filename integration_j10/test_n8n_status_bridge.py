@@ -5,6 +5,7 @@ The API has no write route, and the n8n container receives no DB credential or
 Docker socket. This is not a deployment recipe.
 """
 from base64 import b64encode
+from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
 from ipaddress import ip_address, ip_network
 import json
@@ -497,8 +498,11 @@ class N8nStatusBridgeTests(unittest.TestCase):
         review_token = secrets.token_urlsafe(32)
         self.assertNotEqual(review_token, token)
         review_responses = []
+        review_now = datetime.now(timezone.utc).replace(microsecond=0)
+        original_review_now = review_now
         review_server = build_fixture_review_server(
-            review_scope, review_token, gateway, review_cert, review_key, review_responses)
+            review_scope, review_token, gateway, review_cert, review_key, review_responses,
+            clock=lambda: review_now)
         review_thread = Thread(target=review_server.serve_forever, daemon=True)
         review_thread.start()
         self.addCleanup(review_server.server_close)
@@ -656,7 +660,15 @@ class N8nStatusBridgeTests(unittest.TestCase):
         before_review = counters(T)
         run_case("allowed", token, 200, True, expected_review=200)
         self.assertEqual(counters(T), before_review)
-        print("PASS: actual n8n HTTPS POST -> Python fixture review, exact aggregate, zero writes",
+        print("PASS: actual n8n HTTPS POST -> digest-qualified snapshot review, exact aggregate, zero writes",
+              flush=True)
+        review_now = original_review_now + timedelta(hours=25)
+        self.assertEqual(direct(review_token), (409, {"error": "review_blocked"}))
+        self.assertEqual(counters(T), before_review)
+        review_now = original_review_now
+        self.assertEqual(direct(review_token), (200, EXPECTED))
+        self.assertEqual(counters(T), before_review)
+        print("PASS: independent expired snapshot refused and fresh synthetic snapshot revalidated, zero writes",
               flush=True)
         prove_review_after_gate(self, T, review_scope)
         run_case("reviewwrongtoken", token, 200, False, review_secret=token, expected_review=401)

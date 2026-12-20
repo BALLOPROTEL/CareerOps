@@ -13,6 +13,7 @@ from threading import Lock
 
 from careerops.discovery import Offer
 from careerops.review_batch import prepare_review_batch
+from careerops.review_sources import ReviewSnapshot
 
 REVIEW_PATH = "/v1/review-batch"
 _HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
@@ -49,6 +50,21 @@ def make_review_handler(repository_scope, offers, token):
     rate limit, persistent job queue, reservation, or deployable listener.
     The trusted caller still needs bounded TLS workers and egress controls.
     """
+    return _make_review_handler(repository_scope, offers, token, lambda: None)
+
+
+def make_snapshot_review_handler(repository_scope, snapshot, token, *, clock):
+    """Trusted, digest-qualified snapshot; reject expiry before SQL and response."""
+    if type(snapshot) is not ReviewSnapshot or not callable(clock):
+        raise ValueError("Trusted review snapshot and clock required")
+
+    def check_freshness():
+        return snapshot.offers_at(clock())
+
+    return _make_review_handler(repository_scope, check_freshness(), token, check_freshness)
+
+
+def _make_review_handler(repository_scope, offers, token, check_freshness):
     if (
         not isinstance(token, str) or not 32 <= len(token) <= 128
         or not token.isascii() or not all(c.isalnum() or c in "-_" for c in token)
@@ -114,8 +130,10 @@ def make_review_handler(repository_scope, offers, token):
                 self._json(429, {"error": "review_busy"})
                 return
             try:
+                check_freshness()
                 with repository_scope() as repository:
                     payload = _validated_summary(prepare_review_batch(repository, fixed_offers))
+                check_freshness()
                 if payload["offers"] != len(fixed_offers):
                     raise ValueError("Unexpected review batch size")
                 code = 200
