@@ -46,7 +46,10 @@ Aucun déploiement VPS ni modification de WF01.
 Prochaine tranche : identité SQL de composition privée distincte, trois
 fonctions sans argument liées au tenant qualifié déjà existant, NOLOGIN,
 aucune appartenance ni accès aux tables, aucun élargissement des deux
-lecteurs. Qualification CI proposée avec refus inter-tenant, changement
+lecteurs. Qualification #44 : première CI 4/5, J02 arrêté au provisionnement NOLOGIN
+sans détail SQL ; diagnostic CI synthétique borné ajouté, aucun contrôle
+retiré. Revue de code Codex sans finding et Sonar PASS (couverture non
+instrumentée). Nouvelle CI/revue exigées. Refus inter-tenant, changement
 de scope impossible par appel HTTP, restauration ACL et lecture du
 moteur via rôle désactivé dans les fixtures. L'activation/login, adaptateur
 TLS, source autorisée et stockage privé restent à qualifier. Le statut

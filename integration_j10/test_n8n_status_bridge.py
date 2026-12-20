@@ -113,13 +113,25 @@ class N8nStatusBridgeTests(unittest.TestCase):
         # Separate disabled composition identity: reject wrong tenant before grants.
         review_sql = Path("scripts/provision-review-reader.sql").read_text()
         def provision_review(tenant):
-            return subprocess.run([*psql, "-v", f"review_tenant={tenant}"],
+            return subprocess.run([*psql, "-v", "VERBOSITY=verbose", "-v", f"review_tenant={tenant}"],
                                   input=review_sql, capture_output=True, text=True, timeout=60)
         before_identity = counters(T)
-        self.assertNotEqual(provision_review(other).returncode, 0)
+        rejected = provision_review(other)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("Review tenant must match existing qualified status wrapper", rejected.stderr)
         self.assertEqual(db("SELECT count(*) FROM pg_roles WHERE rolname='careerops_review_reader'"), "0")
-        self.assertEqual(provision_review(T).returncode, 0, "Review NOLOGIN provisioning failed")
-        self.assertNotEqual(provision_review(T).returncode, 0, "Existing identity must not be overwritten")
+        self.assertEqual(db("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace "
+                            "WHERE n.nspname='careerops' AND p.proname IN "
+                            "('operator_review_status','operator_review_profile','operator_review_document')"), "0")
+        setup = provision_review(T)
+        # This SQL and its tenant are synthetic CI fixtures; no credential,
+        # approved profile payload or live data is included in this subprocess.
+        # Only bounded psql diagnostics on failure, never dump SQL/stdout.
+        self.assertEqual(setup.returncode, 0, "Review NOLOGIN provisioning failed: " +
+                         setup.stderr[:1600])
+        repeated = provision_review(T)
+        self.assertNotEqual(repeated.returncode, 0, "Existing identity must not be overwritten")
+        self.assertIn("Existing or partial review identity", repeated.stderr)
         self.assertEqual(db("SELECT count(*) FROM pg_authid WHERE rolname='careerops_review_reader' "
                             "AND NOT rolcanlogin AND rolpassword IS NULL"), "1")
         for wrapper, source in (
