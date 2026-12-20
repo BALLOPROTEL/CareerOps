@@ -33,14 +33,15 @@ non instrumentée). Recette réelle n8n/HTTPS/SQL → harnais Python de revue
 sur fixtures approuvées, PDF/message, aucun effet métier, vingt dossiers,
 quota et restauration chiffrée PASS. Aucun déploiement VPS.
 
-**#43 fusionnée** : main `7c5741eaf053d9eb171cd272eb9ccd17e4ca615e`,
-CI PR 5/5 PASS, 122 tests unitaires. Les deux observations P2 ont été
+**#43 fusionnée et certifiée** : main `7c5741eaf053d9eb171cd272eb9ccd17e4ca615e`,
+CI PR et post-fusion 5/5 PASS, 122 tests unitaires. Les deux observations P2 ont été
 corrigées et clôturées après tests de requêtes brutes et nouvelle revue
 Codex sans finding ; Sonar Quality Gate PASS (couverture non instrumentée).
 Recette n8n jetable réelle : POST HTTPS privé vers le moteur Python,
 agrégat exact, PDF/message fictifs, zéro écriture et zéro envoi, refus du
-token de statut, stop/quota et TLS invalides. CI post-fusion à vérifier
-sur ce SHA. Aucun déploiement VPS ni modification de WF01.
+token de statut, stop/quota et TLS invalides. Les mêmes preuves J02,
+y compris la restauration chiffrée, sont PASS sur ce SHA après fusion.
+Aucun déploiement VPS ni modification de WF01.
 
 Prochaine tranche : identité SQL de composition privée distincte, trois
 fonctions sans argument liées au tenant qualifié déjà existant, NOLOGIN,
