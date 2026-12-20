@@ -390,11 +390,13 @@ def main():
             raise FixtureFailure("Runtime did not start")
         probe_code = Path("scripts/ci-review-image-probes.py").read_text()
         probe("database interface listener denied", "listener", "run", "--rm", *LIMITS, "--network", DB_NET,
-              "--entrypoint", "/usr/bin/python3", IMAGE, "-I", "-B", "-c", probe_code, "listener", topology.review_db)
+              "--add-host", f"careerops-review-db.internal:{topology.review_db}",
+              "--entrypoint", "/usr/bin/python3", IMAGE, "-I", "-B", "-c", probe_code, "listener")
         probe("other database source denied", "alternate", "run", "--rm", *LIMITS, "--network", DB_NET,
+              "--add-host", f"{DB_HOST}:{topology.pg}",
               "--mount", f"type=bind,source={db_ca},target=/fixture/ca.crt,readonly",
               "--entrypoint", "/usr/bin/python3", "-i", IMAGE, "-I", "-B", "-c", probe_code,
-              "alternate", topology.pg, data=password)
+              "alternate", data=password)
         initial = fingerprint()
         probe("actual SQL transport", "sql", "exec", container, "/usr/bin/python3",
               "-I", "-B", "-c", probe_code, "sql")
