@@ -72,7 +72,7 @@ class _ReviewRepository:
         return self._read("document")
 
 
-def make_review_scope(connect, tenant_id):
+def make_review_scope(connect, tenant_id, *, expected_source=None):
     """A fresh bounded read-only transaction per request, never committed.
 
     tenant_id is trusted configuration for the existing document interface;
@@ -81,6 +81,10 @@ def make_review_scope(connect, tenant_id):
     This is not an atomic reservation or a guarantee against later changes.
     """
     trusted_tenant = str(UUID(str(tenant_id)))
+    if expected_source is not None:
+        addr = ip_address(expected_source)
+        if not private_ipv4(addr) or str(addr) != expected_source:
+            raise ValueError("Exact private review source required")
 
     @contextmanager
     def scope():
@@ -99,6 +103,12 @@ def make_review_scope(connect, tenant_id):
                 expected = (REVIEW_ROLE, REVIEW_ROLE, "careerops", "on", "read committed")
                 if tuple(cursor.fetchone() or ()) != expected:
                     raise ValueError("Unexpected review connection identity or transaction")
+                if expected_source is not None:
+                    cursor.execute("SELECT ssl, host(inet_client_addr()) FROM pg_catalog.pg_stat_ssl "
+                                   "WHERE pid=pg_backend_pid()")
+                    row = cursor.fetchone()
+                    if row is None or len(row) != 2 or row[0] is not True or row[1] != expected_source:
+                        raise ValueError("Unexpected review TLS source")
             yield _ReviewRepository(connection, trusted_tenant)
         finally:
             try:
