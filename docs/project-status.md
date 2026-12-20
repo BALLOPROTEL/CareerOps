@@ -116,14 +116,19 @@ source SQL TLS réelle et source inattendue refusée, n8n réel, expirations,
 stop/quota, zéro écriture/envoi, restauration NOLOGIN PASS.
 Entrypoint privé non-root, montages et fichiers exacts RO, trois périmètres
 distincts, admission avant SQL/listener, identité/source vérifiées,
-erreur générique. CI post-fusion distincte à certifier ; aucun déploiement.
+erreur générique. CI post-fusion 5/5 PASS, J02 run 50692047139 :
+source TLS exacte, n8n réel, refus expirations, restauration chiffrée
+NOLOGIN ; aucun déploiement.
 
 **Tranche suivante proposée** : image privée de composition (base digest,
 paquets ReportLab/polices/psycopg2, contexte minimal, UID/GID 10002),
 scan archive exact HIGH/CRITICAL, smoke CI avec montages réels et
 réseaux internes, génération PDF/message synthétique sans SQL ni réseau
 externe, refus runtime et approbation. Rendu PDF local et régression
-Python PASS ; Docker, scan et smoke réel à qualifier par GitHub Actions.
+Python PASS ; première CI #50 6/6 PASS, construction Docker/scan/rendu
+réel (run 50692798971), mais deux P2 Codex : montage input manquant dans
+un test négatif et rapport Trivy non conservé. Corrections ciblées,
+nouvelle CI/revue exigées ; pas de fusion anticipée.
 Voir `docs/j10-review-image.md`. L'intégration de cette image exacte à
 PostgreSQL et n8n isolés, charge, stockage privé et déploiement restent
 non qualifiés. Statut CV V3, simulation, arrêt actif, WF01 non publié,

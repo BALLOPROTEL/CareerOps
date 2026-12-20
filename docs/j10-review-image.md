@@ -22,6 +22,9 @@ de création de rôle, d'acquisition ou de soumission.
   HIGH/CRITICAL sans exception. L'artefact privé est conservé sept jours
   uniquement si scan et smoke réussissent ; SHA256 de l'archive, image ID,
   digest base, SHA source, empreintes des modules et inventaire APK.
+  Rapport JSON validé intégral, identité/digest/version du scanner,
+  horodatage UTC, arguments exacts et manifeste SHA256 de l'ensemble
+  conservés avec l'archive après vérification ; pas de rescan implicite.
   Pas de push registry ni déploiement ; revalider la fraîcheur du scan
   avant toute future recette opérateur.
 - Workflow dédié, permissions GitHub contents:read, actions épinglées,
@@ -42,7 +45,11 @@ Unicode incorporées et d'un message, à partir de la fixture publique
 existante et d'un dépôt de lecture simulé, est contrôlée en mémoire ;
 aucun contenu de CV dans le journal ou l'artefact. Tests négatifs :
 root, rootfs inscriptible, variable PG, montage inscriptible, mode de
-fichier non privé et approbation refusée. L'entrypoint réel doit retourner
+fichier non privé et approbation refusée. Pour le montage inscriptible,
+les trois répertoires et leurs fichiers exacts restent présents ; seul
+approval perd son drapeau RO, observé séparément. Contrôles positifs
+avant/après avec les mêmes trois montages, réseau none ; mode du token
+explicitement vérifié pour le second cas négatif. L'entrypoint réel doit retourner
 1 et une seule erreur générique pour une approbation négative. Suppression
 des réseaux, aucun endpoint persistant.
 
@@ -55,9 +62,12 @@ obligatoire et inchangée.
 
 ## Portes restantes
 
-1. CI et revue exacte du candidat, puis CI post-fusion. Docker non disponible
-   dans l'environnement de travail local ; seul le rendu PDF synthétique
-   et les tests Python ont été exécutés localement.
+1. Première CI PR #50 6/6 PASS, run Review image 50692798971 : construction
+   réelle, scan sans HIGH/CRITICAL, rendu PDF/message réel. Revue Codex :
+   deux P2 (faux positif possible du test du montage approval, rapport
+   de scan non archivé). Correctifs ciblés ci-dessus ; requalification et
+   revue du nouveau head obligatoires, puis CI post-fusion. Docker non
+   disponible dans l'environnement de travail local.
 2. Exécution de cette image exacte avec PostgreSQL synthétique isolé, TLS
    verify-full, source /32, HBA de refus, identité SQL minimale et
    n8n jetable ; refus des mauvais secrets/CA/stop, reprise, charge,

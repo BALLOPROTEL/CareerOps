@@ -127,19 +127,54 @@ for option in root writable env; do
   esac
   docker run "${limits[@]}" "${extra[@]}" --network none --entrypoint /usr/bin/python3 "$image" -I -B -c "$guard"
 done
-# A valid guard is not sufficient with a writable bind or incorrectly shared file.
-mount_guard='import sys; sys.path.insert(0,"/opt/careerops"); from careerops import review_runtime as rt
+# Hold the input set and network namespace constant. Positive controls in
+# the same network-none setup must pass; each negative changes one property.
+mount_guard='import os,stat,sys
+sys.path.insert(0,"/opt/careerops")
+from careerops import review_runtime as rt
+case=sys.argv[1]
+assert case in ("valid","writable-approval","shared-token")
 rt.runtime_guard()
-try: rt.read_inputs()
-except ValueError: print("PASS: mount/file guard refused")
-else: raise SystemExit(1)'
-docker run "${limits[@]}" --read-only --network none "${mounts[@]:0:2}" \
-  --mount "type=bind,source=$root/approval,target=/run/careerops-review/approval" \
-  --entrypoint /usr/bin/python3 "$image" -I -B -c "$mount_guard"
+# Independent observation of the exact fixture and mount state before
+# the real guard: do not count a missing input as a writable-mount refusal.
+assert set(os.listdir(rt.ROOT))==set(rt.FILES)
+assert os.statvfs(rt.ROOT).f_flag & os.ST_RDONLY
+for name,members in rt.FILES.items():
+    directory=rt.ROOT/name
+    assert set(os.listdir(directory))==set(members)
+    assert bool(os.statvfs(directory).f_flag & os.ST_RDONLY)==(case!="writable-approval" or name!="approval")
+    info=directory.stat()
+    assert stat.S_ISDIR(info.st_mode) and not directory.is_symlink()
+    assert (info.st_uid,info.st_gid,stat.S_IMODE(info.st_mode))==(rt.UID,rt.GID,0o500)
+    for filename,limit in members.items():
+        path=directory/filename
+        info=path.stat()
+        assert stat.S_ISREG(info.st_mode) and not path.is_symlink() and info.st_nlink==1
+        assert (info.st_uid,info.st_gid)==(rt.UID,rt.GID) and 0<info.st_size<=limit
+        expected=0o440 if case=="shared-token" and name=="runtime" and filename=="http-token" else 0o400
+        assert stat.S_IMODE(info.st_mode)==expected
+        assert bool(os.statvfs(path).f_flag & os.ST_RDONLY)==(case!="writable-approval" or name!="approval")
+if case=="valid":
+    assert set(rt.read_inputs())=={f for members in rt.FILES.values() for f in members}
+    print("PASS: positive mount control, all three exact inputs RO")
+else:
+    try: rt.read_inputs()
+    except ValueError: print("PASS: mount/file guard refused "+case)
+    else: raise SystemExit(1)'
+mount_test() {
+  local case=$1
+  shift
+  docker run "${limits[@]}" --read-only --network none "$@" \
+    --entrypoint /usr/bin/python3 "$image" -I -B -c "$mount_guard" "$case"
+}
+mount_test valid "${mounts[@]}"
+# The array contains option/value pairs: preserve runtime AND input here.
+mount_test writable-approval "${mounts[@]:0:4}" \
+  --mount "type=bind,source=$root/approval,target=/run/careerops-review/approval"
 sudo chmod 440 "$root/runtime/http-token"
-docker run "${limits[@]}" --read-only --network none "${mounts[@]}" \
-  --entrypoint /usr/bin/python3 "$image" -I -B -c "$mount_guard"
+mount_test shared-token "${mounts[@]}"
 sudo chmod 400 "$root/runtime/http-token"
+mount_test valid "${mounts[@]}"
 
 # Explicitly unapproved snapshot: the same inputs and actual entrypoint must
 # refuse before network or SQL, with the single sanitized startup line.
