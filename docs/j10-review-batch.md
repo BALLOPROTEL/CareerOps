@@ -45,3 +45,9 @@ sans profil, URL, CV, message, identifiant candidat ou secret.
 
 Aucune modification de la configuration réelle, du stop, du profil V3, de
 l'automatisation ChatGPT, ou de la politique de bascule.
+
+**Actualisation #42 (20/12/2026)** : 5/5 CI PR, 113 tests unitaires,
+recette réelle n8n/HTTPS/SQL puis harnais de revue PASS, Sonar Quality Gate
+et revue Codex orientée sécurité sans findings. Fusion sans déploiement.
+Le contrat de transport candidat distinct est décrit dans
+[j10-review-transport.md](j10-review-transport.md).

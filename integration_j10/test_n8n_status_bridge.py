@@ -21,8 +21,10 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from test_postgres import db, quote, controls, ingest, prepare, reserve
-from review_pipeline import prove_review_after_gate, prove_review_blocked
+from review_pipeline import (EXPECTED, build_fixture_review_server, counters,
+                             direct_review_request, prove_review_after_gate, prove_review_blocked)
 from careerops.status_http import make_status_handler
+from careerops.review_http import REVIEW_PATH
 from careerops.dashboard_activity import read_activity
 from careerops.dashboard_service import connection_factory, DB_HOST, build_server
 from careerops.status_repository import make_read_only_scope, STATUS_ROLE
@@ -313,11 +315,27 @@ class N8nStatusBridgeTests(unittest.TestCase):
         self.addCleanup(thread.join, 5)
         self.addCleanup(server.shutdown)
 
-        # Reuse the gate proven by independent n8n offline CI.
-        workflow = runpy.run_path("scripts/n8n-ci-fixtures.py")["workflow"]
+        # Separate ephemeral review endpoint on the same isolated CI network.
+        # It shares the synthetic host TLS identity, not the status credential.
+        review_token = secrets.token_urlsafe(32)
+        self.assertNotEqual(review_token, token)
+        review_responses = []
+        review_server = build_fixture_review_server(
+            T, review_token, gateway, bridge_cert, bridge_key, review_responses)
+        review_thread = Thread(target=review_server.serve_forever, daemon=True)
+        review_thread.start()
+        self.addCleanup(review_server.server_close)
+        self.addCleanup(review_thread.join, 5)
+        self.addCleanup(review_server.shutdown)
 
-        def run_case(case, secret, expected_code, allowed, *, target=BRIDGE_HOST, trusted=True):
+        # Reuse the gate proven by independent n8n offline CI.
+        factory = runpy.run_path("scripts/n8n-ci-fixtures.py")
+        workflow, node = factory["workflow"], factory["node"]
+
+        def run_case(case, secret, expected_code, allowed, *, target=BRIDGE_HOST,
+                     trusted=True, review_secret=None, expected_review=None):
             responses.clear()
+            review_responses.clear()
             url = f"https://{target}:{server.server_port}/v1/simulation-status"
             fixture = workflow(case, {})
             fetch = fixture["nodes"][1]
@@ -328,6 +346,38 @@ class N8nStatusBridgeTests(unittest.TestCase):
                 "headerParameters": {"parameters": [{"name": "Authorization", "value": "Bearer " + secret}]},
                 "options": {"timeout": 60000, "redirect": {"redirect": {"followRedirects": False}}},
             }
+            # Replace the review-only marker with an actual authenticated
+            # bodyless POST. A second IF checks the exact aggregate contract.
+            review = fixture["nodes"][3]
+            review["type"], review["typeVersion"] = "n8n-nodes-base.httpRequest", 4.2
+            review["parameters"] = {
+                "method": "POST",
+                "url": f"https://{BRIDGE_HOST}:{review_server.server_port}{REVIEW_PATH}",
+                "sendHeaders": True,
+                "headerParameters": {"parameters": [{"name": "Authorization",
+                    "value": "Bearer " + (review_token if review_secret is None else review_secret)}]},
+                "options": {"timeout": 60000, "redirect": {"redirect": {"followRedirects": False}}},
+            }
+            checks = ["Object.keys($json).length === 8"]
+            checks.extend(f"$json.{key} === {json.dumps(value)}" for key, value in EXPECTED.items())
+            exact = "={{ " + " && ".join(checks) + " }}"
+            fixture["nodes"].extend([
+                node("Review summary exact", "if", 2.2, 960, -100, {
+                    "conditions": {"options": {"caseSensitive": True, "leftValue": "",
+                        "typeValidation": "strict", "version": 2},
+                        "conditions": [{"id": "review-check", "leftValue": exact, "rightValue": "",
+                            "operator": {"type": "boolean", "operation": "true", "singleValue": True}}],
+                        "combinator": "and"}, "options": {}}),
+                node("Review transport pass", "set", 3.4, 1200, -180, {
+                    "mode": "raw", "jsonOutput": '{"result":"CAREEROPS_REVIEW_EXACT"}', "options": {}}),
+                node("Review invalid", "stopAndError", 1, 1200, -20, {
+                    "errorMessage": "CAREEROPS_REVIEW_INVALID"}),
+            ])
+            def edge(name):
+                return {"node": name, "type": "main", "index": 0}
+            fixture["connections"]["Review only"] = {"main": [[edge("Review summary exact")]]}
+            fixture["connections"]["Review summary exact"] = {
+                "main": [[edge("Review transport pass")], [edge("Review invalid")]]}
             fixture["active"] = False
             with TemporaryDirectory() as work:
                 source = Path(work) / "fixture.json"
@@ -362,12 +412,16 @@ class N8nStatusBridgeTests(unittest.TestCase):
                 # Do not log workflow details or generated credential.
                 self.assertEqual(responses, [] if expected_code is None else [expected_code],
                                  f"{case}: unexpected HTTP responses")
+                observed_codes = [code for code, _ in review_responses]
+                self.assertEqual(observed_codes, [] if expected_review is None else [expected_review],
+                                 f"{case}: unexpected review requests")
                 if allowed:
                     self.assertEqual(result.returncode, 0, f"{case}: runtime failed")
-                    self.assertTrue("REVIEW_ONLY" in logs, f"{case}: missing review marker")
+                    self.assertEqual(review_responses, [(200, EXPECTED)])
+                    self.assertTrue("CAREEROPS_REVIEW_EXACT" in logs, f"{case}: missing exact review marker")
                 else:
                     self.assertNotEqual(result.returncode, 0, f"{case}: unexpectedly accepted")
-                    if expected_code == 200:
+                    if expected_code == 200 and expected_review is None:
                         self.assertTrue("CAREEROPS_GATE_BLOCKED" in logs, f"{case}: missing block marker")
                     if expected_code is None:
                         # No HTTP request reached the server; require actual TLS
@@ -409,11 +463,23 @@ class N8nStatusBridgeTests(unittest.TestCase):
         self.assertEqual(reservations(), 0)
         run_case("stopped", token, 200, False)
         prove_review_blocked(self, T)
+        def direct(secret):
+            return direct_review_request(gateway, review_server.server_port,
+                                         BRIDGE_HOST, bridge_ca, secret)
+        self.assertEqual(direct(review_token), (409, {"error": "review_blocked"}))
         self.assertEqual(reservations(), 0)
         controls(T, False, 1)
         dashboard(0, "Simulation uniquement")
-        run_case("allowed", token, 200, True)
+        before_review = counters(T)
+        run_case("allowed", token, 200, True, expected_review=200)
+        self.assertEqual(counters(T), before_review)
+        print("PASS: actual n8n HTTPS POST -> Python fixture review, exact aggregate, zero writes",
+              flush=True)
         prove_review_after_gate(self, T)
+        run_case("reviewwrongtoken", token, 200, False, review_secret=token, expected_review=401)
+        self.assertEqual(direct(token), (401, {"error": "unauthorized"}))
+        self.assertEqual(counters(T), before_review)
+        print("PASS: status credential rejected by separate review endpoint", flush=True)
         self.assertEqual(reservations(), 0, "read-only review must not consume quota")
         run_case("unauthorized", "invalid-" + secrets.token_urlsafe(32), 401, False)
         run_case("wronghost", token, None, False, target="wrong.internal")
@@ -427,6 +493,8 @@ class N8nStatusBridgeTests(unittest.TestCase):
         dashboard(1, "Quota de simulation épuisé")
         run_case("quota", token, 200, False)
         prove_review_blocked(self, T)
+        self.assertEqual(direct(review_token), (409, {"error": "review_blocked"}))
+        print("PASS: independent review endpoint rechecks stop and quota", flush=True)
         self.assertEqual(reservations(), 1)
         # Synthetic review artifact and ledger through already qualified business APIs.
         db(f"SELECT careerops.store_cv_artifacts('{T}',{app},1,1,'[\"exp1\"]'::jsonb,"
