@@ -61,3 +61,10 @@ réplication physique (distinct du refus HBA de connexion ordinaire). Les
 clients ne peuvent choisir que des alias DNS et des requêtes de fixture
 fixes ; l'IP de chaque alias est affectée par le harnais sur son réseau
 interne. Une destination arbitraire est refusée avant connexion.
+
+La requête annonçant un corps non nul exige HTTP 400 exact, sans que le
+serveur lise le corps. Une seconde sonde envoie effectivement un octet avec
+TLS préalablement vérifié ; seule la même réponse 400 ou une fermeture
+immédiate après envoi complet est admise pour ce cas particulier. Toutes
+les autres sondes exigent leur réponse exacte (ou leur erreur de certificat
+attendue), avec marqueurs indépendants par cas.
