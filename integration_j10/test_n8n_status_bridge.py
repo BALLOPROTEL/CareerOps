@@ -25,6 +25,7 @@ from review_pipeline import (EXPECTED, build_fixture_review_server, counters,
                              direct_review_request, prove_review_after_gate, prove_review_blocked)
 from careerops.status_http import make_status_handler
 from careerops.review_http import REVIEW_PATH
+from careerops.review_repository import (REVIEW_ROLE, make_review_scope, review_connection_factory)
 from careerops.dashboard_activity import read_activity
 from careerops.dashboard_service import connection_factory, DB_HOST, build_server
 from careerops.status_repository import make_read_only_scope, STATUS_ROLE
@@ -226,6 +227,18 @@ class N8nStatusBridgeTests(unittest.TestCase):
                         f"host all {role} 0.0.0.0/0 reject\n"
                         f"host all {role} ::/0 reject\n"
                         for role in (STATUS_ROLE, BRIDGE_ROLE))
+        # Review is a separate synthetic role bound to the exact CI host source.
+        review_source = next(c["Gateway"] for c in network["IPAM"]["Config"]
+                             if c.get("Subnet") and ip_network(c["Subnet"]).version == 4)
+        self.assertIn(ip_address(review_source), subnet)
+        rules += (f"local all {REVIEW_ROLE} reject\n"
+                  f"local replication {REVIEW_ROLE} reject\n"
+                  f"hostssl careerops {REVIEW_ROLE} {review_source}/32 scram-sha-256\n"
+                  f"host replication {REVIEW_ROLE} 0.0.0.0/0 reject\n"
+                  f"host replication {REVIEW_ROLE} ::/0 reject\n"
+                  f"host all {REVIEW_ROLE} 0.0.0.0/0 reject\n"
+                  f"host all {REVIEW_ROLE} ::/0 reject\n")
+
         subprocess.run(["docker", "compose", "-p", "careerops-j02-ci", "exec", "-T",
                         "-u", "postgres", "postgres", "sh", "-ec",
                         'umask 077; { cat; cat "$PGDATA/pg_hba.conf"; } > "$PGDATA/pg_hba.conf.ci"; '
@@ -333,6 +346,72 @@ class N8nStatusBridgeTests(unittest.TestCase):
                 connection.close()
         print("PASS: distinct n8n SQL identity, verified TLS, dashboard/private reads and writes denied", flush=True)
 
+        # Dedicated composition LOGIN, enabled only in the disposable CI cluster.
+        review_password = secrets.token_urlsafe(32)
+        self.assertNotIn(review_password, (password, bridge_password))
+        setup = subprocess.run(psql,
+            input=f"BEGIN; SET LOCAL password_encryption='scram-sha-256'; "
+                  f"ALTER ROLE {REVIEW_ROLE} LOGIN PASSWORD '{review_password}'; COMMIT;",
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(setup.returncode, 0, "CI review login provisioning failed")
+        review_connect = review_connection_factory(host, ca, review_password)
+        review_scope = make_review_scope(review_connect, T)
+        review_args = {**tls_args, "user": REVIEW_ROLE, "password": review_password}
+        connection = review_connect()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT ssl, host(inet_client_addr()) FROM pg_stat_ssl "
+                               "WHERE pid=pg_backend_pid()")
+                self.assertEqual(cursor.fetchone(), (True, review_source))
+        finally:
+            connection.close()
+        for override in ({"sslmode": "disable"}, {"host": "wrong.internal"},
+                         {"dbname": "postgres"}, {"dbname": "n8n"}, {"password": bridge_password}):
+            with self.assertRaises(psycopg2.OperationalError):
+                psycopg2.connect(**{**review_args, **override})
+        for statement in (
+            "SELECT careerops.operator_dashboard_activity()",
+            "SELECT careerops.operator_simulation_status()",
+            "SELECT * FROM careerops.cv_documents",
+            "SELECT * FROM careerops.cv_artifacts",
+            "SELECT * FROM careerops.profiles",
+            "SELECT last_value FROM careerops.offers_id_seq",
+            "SELECT * FROM careerops.simulation_ledger",
+            f"SELECT careerops.approved_profile('{other}')",
+            f"SELECT careerops.approved_cv_document('{other}')",
+            f"SELECT careerops.set_controls('{T}'::uuid,false,10)",
+            f"SELECT careerops.reserve_simulation('{T}'::uuid,1::bigint,'{T}'::uuid)",
+            "SET ROLE careerops_status_reader",
+            "SET ROLE careerops_runtime",
+            "CREATE TABLE careerops.unauthorized(id integer)",
+        ):
+            connection = psycopg2.connect(**review_args, options="-c default_transaction_read_only=off")
+            try:
+                with connection.cursor() as cursor:
+                    with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                        cursor.execute(statement)
+            finally:
+                connection.rollback()
+                connection.close()
+        with review_scope() as repository:
+            for source, actual in (
+                ("simulation_status", repository.simulation_status()),
+                ("approved_profile", repository.approved_profile()),
+                ("approved_cv_document", repository._scalar(
+                    "SELECT careerops.approved_cv_document(%s::uuid)", (T,))),
+            ):
+                self.assertTrue(actual == json.loads(db(f"SELECT careerops.{source}('{T}')")),
+                                "Actual review LOGIN projection mismatch")
+            self.assertTrue(repository.simulation_status()["emergency_stop"])
+            controls(T, False, 1)
+            try:
+                self.assertFalse(repository.simulation_status()["emergency_stop"])
+            finally:
+                controls(T, True, 1)
+            self.assertTrue(repository.simulation_status()["emergency_stop"])
+        print("PASS: real review LOGIN, exact TLS source, three projections, READ COMMITTED stop recheck, ACL denials",
+              flush=True)
+
         image = next(line.strip().split()[1] for line in Path("compose.yaml").read_text().splitlines()
                      if line.strip().startswith("image: docker.n8n.io/n8nio/n8n:"))
         digest = image.rsplit("@sha256:", 1)[-1]
@@ -368,6 +447,8 @@ class N8nStatusBridgeTests(unittest.TestCase):
                 "-CAcreateserial", "-days", "1", "-extfile", bridge_ext, "-out", bridge_cert)
         openssl("verify", "-x509_strict", "-purpose", "sslserver",
                 "-verify_hostname", BRIDGE_HOST, "-CAfile", bridge_ca, bridge_cert)
+        with self.assertRaises(psycopg2.OperationalError):
+            psycopg2.connect(**{**review_args, "sslrootcert": str(bridge_ca)})
         bridge_ca.chmod(0o644)
         token = secrets.token_urlsafe(32)
         responses = []
@@ -397,7 +478,7 @@ class N8nStatusBridgeTests(unittest.TestCase):
         self.assertNotEqual(review_token, token)
         review_responses = []
         review_server = build_fixture_review_server(
-            T, review_token, gateway, bridge_cert, bridge_key, review_responses)
+            review_scope, review_token, gateway, bridge_cert, bridge_key, review_responses)
         review_thread = Thread(target=review_server.serve_forever, daemon=True)
         review_thread.start()
         self.addCleanup(review_server.server_close)
@@ -538,7 +619,7 @@ class N8nStatusBridgeTests(unittest.TestCase):
         dashboard(0, "Arrêt d’urgence actif")
         self.assertEqual(reservations(), 0)
         run_case("stopped", token, 200, False)
-        prove_review_blocked(self, T)
+        prove_review_blocked(self, review_scope)
         def direct(secret):
             return direct_review_request(gateway, review_server.server_port,
                                          BRIDGE_HOST, bridge_ca, secret)
@@ -551,7 +632,7 @@ class N8nStatusBridgeTests(unittest.TestCase):
         self.assertEqual(counters(T), before_review)
         print("PASS: actual n8n HTTPS POST -> Python fixture review, exact aggregate, zero writes",
               flush=True)
-        prove_review_after_gate(self, T)
+        prove_review_after_gate(self, T, review_scope)
         run_case("reviewwrongtoken", token, 200, False, review_secret=token, expected_review=401)
         self.assertEqual(direct(token), (401, {"error": "unauthorized"}))
         self.assertEqual(counters(T), before_review)
@@ -568,7 +649,7 @@ class N8nStatusBridgeTests(unittest.TestCase):
         self.assertEqual(reserve(T, app), "simulated")
         dashboard(1, "Quota de simulation épuisé")
         run_case("quota", token, 200, False)
-        prove_review_blocked(self, T)
+        prove_review_blocked(self, review_scope)
         self.assertEqual(direct(review_token), (409, {"error": "review_blocked"}))
         print("PASS: independent review endpoint rechecks stop and quota", flush=True)
         self.assertEqual(reservations(), 1)

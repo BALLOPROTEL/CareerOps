@@ -43,21 +43,28 @@ token de statut, stop/quota et TLS invalides. Les mêmes preuves J02,
 y compris la restauration chiffrée, sont PASS sur ce SHA après fusion.
 Aucun déploiement VPS ni modification de WF01.
 
-Prochaine tranche : identité SQL de composition privée distincte, trois
-fonctions sans argument liées au tenant qualifié déjà existant, NOLOGIN,
-aucune appartenance ni accès aux tables, aucun élargissement des deux
-lecteurs. Qualification #44 : première CI 4/5, J02 arrêté au provisionnement NOLOGIN
-sans détail SQL ; diagnostic CI synthétique borné ajouté. Cause confirmée
-SQLSTATE 42809 : fonction de privilèges des séquences évaluée sur un index
-par réordonnancement des prédicats SQL. Correction CASE pour isoler les
-bons types d'objets dans la provision et la restauration ; refus réel de
-lecture d'une séquence ajouté. Aucun privilège élargi. Nouvelle CI/revue
-exigées ; première revue Codex sans finding et Sonar PASS (couverture non
-instrumentée). Refus inter-tenant, changement
-de scope impossible par appel HTTP, restauration ACL et lecture du
-moteur via rôle désactivé dans les fixtures. L'activation/login, adaptateur
-TLS, source autorisée et stockage privé restent à qualifier. Le statut
-documentaire V3 validé reste fidèle, aucun import automatique.
+**#44 fusionnée** : main `f11c4a157a82665986c0d83d4fc128ef5255d4c2`,
+CI PR 5/5 PASS, 122 tests unitaires, revue Codex du head corrigé sans
+finding et Sonar Quality Gate PASS (couverture non instrumentée).
+Identité SQL de composition distincte NOLOGIN, trois fonctions sans
+argument liées au tenant qualifié, aucune appartenance ni accès aux
+tables, aucun élargissement des lecteurs existants. Correction du SQLSTATE
+42809 par CASE sur les types d'objets (provision et restauration), refus
+réel de lecture d'une séquence, refus inter-tenant, restauration ACL,
+n8n HTTPS → moteur de revue privé et zéro écriture/envoi : PASS.
+CI post-fusion encore à terminer au moment de ce relevé. Aucun déploiement VPS.
+
+**Tranche suivante proposée** : adaptateur Python de composition au
+moindre privilège, trois projections SQL fixes, connexion TLS verify-full
+avec adresse privée, transaction READ COMMITTED en lecture seule, rollback
+et fermeture systématiques. Recette CI avec LOGIN et SCRAM exclusivement
+synthétiques, refus transport, ACL et restauration NOLOGIN ; tests du
+changement d'arrêt d'urgence visible entre lectures. L'endpoint HTTPS de
+recette doit utiliser cet adaptateur au lieu d'un SET ROLE privilégié.
+Pas de nouveau service ni d'activation VPS. Source live, credentials,
+stockage privé, supervision et revue opérateur restent à qualifier.
+L'arrêt d'urgence de production n'est pas touché. Les contrôles
+observatoires ne sont pas une réservation transactionnelle.
 
 ## Référence opérationnelle et travaux en cours
 
