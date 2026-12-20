@@ -71,13 +71,45 @@ class ReviewServiceTests(unittest.TestCase):
         for kwargs in ({"host": "localhost"}, {"trusted": False}):
             with self.subTest(kwargs=kwargs), self.assertRaises(ssl.SSLCertVerificationError):
                 self.call(**kwargs)
+        # Even a valid application credential must not work over cleartext.
+        # OpenSSL versions either close/reset directly or emit a fatal TLS
+        # alert record before closing. Require a bounded, exact TLS rejection,
+        # not just any non-HTTP bytes or a timeout.
         with socket.create_connection(self.server.server_address, timeout=4) as raw:
-            raw.sendall(b"POST /v1/review-batch HTTP/1.1\r\nHost: localhost\r\n\r\n")
-            try:
-                self.assertEqual(raw.recv(4096), b"")
-            except ConnectionResetError:
-                pass
+            raw.sendall(
+                (f"POST {REVIEW_PATH} HTTP/1.1\r\nHost: localhost\r\n"
+                 f"Authorization: Bearer {TOKEN}\r\nContent-Length: 0\r\n"
+                 "Connection: close\r\n\r\n").encode("ascii"))
+            received = bytearray()
+            while len(received) < 8:
+                try:
+                    chunk = raw.recv(8 - len(received))
+                except ConnectionResetError:
+                    break
+                if not chunk:
+                    break
+                received.extend(chunk)
+            self.assert_tls_rejection(bytes(received))
         self.scope.assert_not_called()
+        self.assertEqual(self.call(token="invalid")[0], 401)
+        self.scope.assert_not_called()
+
+    def assert_tls_rejection(self, data):
+        if data == b"":
+            return
+        self.assertEqual(len(data), 7, "Expected exactly one fatal TLS alert")
+        self.assertEqual(data[0], 21, "Expected TLS alert, not application data")
+        self.assertIn(data[1:3], (b"\x03\x01", b"\x03\x02", b"\x03\x03"))
+        self.assertEqual(data[3:6], b"\x00\x02\x02", "Expected fatal alert framing")
+
+    def test_plaintext_rejection_assertion_is_strict(self):
+        for response in (b"", b"\x15\x03\x03\x00\x02\x02\x16"):
+            self.assert_tls_rejection(response)
+        for response in (b"HTTP/1.1", b"\x15", b"\x15\x03\x03\x00\x02\x01\x00",
+                         b"\x17\x03\x03\x00\x02\x02\x16",
+                         b"\x15\x03\x03\x00\x02\x02\x16x"):
+            with self.subTest(response=response), self.assertRaises(AssertionError):
+                self.assert_tls_rejection(response)
 
     def test_idle_tcp_does_not_block_independent_tls(self):
         with socket.create_connection(self.server.server_address, timeout=4):

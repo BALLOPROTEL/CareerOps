@@ -65,15 +65,21 @@ rollback et fermeture systématiques. LOGIN SCRAM exclusivement synthétique
 dans CI, refus ACL/nom/CA/DB/mot de passe, changement de stop vu entre
 lectures, n8n réel → adaptateur → PostgreSQL → agrégat de revue sans
 écriture/envoi, restauration NOLOGIN : preuves J02 PASS. CI post-fusion
-à certifier sur le nouveau main. Aucune activation VPS.
+6/6 PASS, preuves J02 réelles et restauration NOLOGIN confirmées.
+Aucune activation VPS.
 
 **Tranche suivante proposée** : bibliothèque d'écoute HTTPS privée de
 composition (pas d'entrypoint ni de déploiement), TLS 1.2+, quatre workers
 bornés, une génération simultanée, jeton et identité TLS séparés du
 pont de statut. Recette CI avec deux CA HTTPS distinctes, rejet du
 certificat/nom de statut pour la revue, et n8n réel sur le nouveau
-listener. Tests locaux de refus du bind public, du clair et des
-connexions excédentaires, récupération après saturation. Pas de nouvelle
+listener. Première CI #46 : 4/5 PASS, J02 réel PASS avec refus de la
+CA de revue absente, zéro écriture/envoi, restauration NOLOGIN. 132/133
+tests : échec d'une assertion EOF stricte malgré une alerte TLS fatale
+valide au rejet du clair. Correction du test seulement : POST clair avec
+credential valide, fermeture/reset ou exactement une alerte TLS fatale
+bornée suivie d'une fermeture, aucun accès SQL, service HTTPS sain ;
+contrôle des réponses malformées. Nouvelle CI et revue exigées. Pas de nouvelle
 source réelle, stockage documentaire, LOGIN live ou envoi. Les limites
 de durée et de débit, l'isolation réseau, l'entrypoint privé, les
 credentials, la sélection de sources autorisées et le stockage privé
