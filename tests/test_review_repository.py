@@ -93,6 +93,24 @@ class ReviewRepositoryTests(unittest.TestCase):
             make_review_scope(connect, "untrusted")
         connect.assert_not_called()
 
+    def test_expected_source_is_enforced_on_every_connection(self):
+        for row in ((False, "172.19.0.1"), (1, "172.19.0.1"), (True, "172.19.0.9"), None):
+            connection, _ = self.connection(rows=[row])
+            with self.assertRaises(ValueError), make_review_scope(
+                    lambda: connection, T, expected_source="172.19.0.1")():
+                self.fail("Unexpected source accepted")
+            self.assert_closed(connection)
+        connection, cursor = self.connection(rows=[(True, "172.19.0.1")])
+        with make_review_scope(lambda: connection, T, expected_source="172.19.0.1")():
+            pass
+        self.assertIn("pg_catalog.pg_stat_ssl", cursor.execute.call_args.args[0])
+        self.assert_closed(connection)
+        for address in ("127.0.0.1", "8.8.8.8", "::1", "172.19.0.1/32"):
+            connect = MagicMock()
+            with self.assertRaises(ValueError):
+                make_review_scope(connect, T, expected_source=address)
+            connect.assert_not_called()
+
     def test_transport_fixed_and_validation(self):
         with tempfile.TemporaryDirectory() as work:
             ca = Path(work) / "ca.pem"

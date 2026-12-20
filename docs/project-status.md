@@ -95,19 +95,28 @@ agrégat exact, expiration refusée et reprise synthétique, TLS/ACL/stop/quota,
 zéro écriture/envoi, restauration NOLOGIN PASS. Admission hors ligne :
 2 Mio, 500 offres, observation UTC, fenêtre initiale 24 h, recontrôle
 avant SQL et après rendu. Aucun catalogue réel activé, ni déploiement VPS.
-CI post-fusion distincte à certifier.
+CI post-fusion 5/5 PASS, J02 run 50670654301 : preuve réelle
+n8n/HTTPS/SQL, expiration, zéro écriture et restauration NOLOGIN.
 
-**Tranche suivante proposée** : preuve opérateur privée, séparée,
-liant les octets exacts du catalogue et du lot à un seul Board explicitement
-approuvé et à une décision egress qualifiée. Admission avant listener,
-recontrôle de la validité (24 h et expiration de la vérification à
-jour 31 UTC) avant SQL et après rendu. Assertion opérateur, non une
-signature ou preuve d'autorisation externe. Aucun flux activé, aucun
-credential réel, aucune modification live. Voir `docs/j10-review-operator-policy.md`.
-Provenance des credentials privés, runtime non-root, isolation, supervision,
-limites de génération, journal durable et stockage privé restent à qualifier.
-L'arrêt d'urgence live, le statut CV V3 et l'automatisation ChatGPT
-existante demeurent inchangés.
+**#48 fusionnée** : main `f3cc6a4c887a9360e1089b55201b770d45402d43`,
+head exact `ea4f829c77a39a0b434e27b60dcd59362e4ba78a`, CI PR 5/5 PASS,
+153/153 tests unitaires, revue code Codex sans finding ni fil ouvert,
+Quality Gate Sonar PASS (couverture non instrumentée), J02 run
+`50671140599` : n8n réel -> HTTPS -> instantané opérateur approuvé,
+refus indépendant de la vérification source expirée alors que le lot
+est frais, refus du lot périmé, zéro écriture/envoi, restauration NOLOGIN.
+Aucune activation VPS, CI post-fusion distincte à certifier.
+
+**Tranche suivante proposée** : entrypoint privé non-root de composition
+avec trois répertoires RO exacts, identité dédiée (10002), port privé 8444,
+garde réseau sans route par défaut, contrôle de source SQL TLS à chaque
+connexion, admission avant SQL/listener, supervision et erreurs sans secret.
+Pas d'image ni déploiement ; montages réels, droits hôte, isolation réseau,
+image ReportLab/polices, limites de durée/ressources, journal durable et
+stockage privé restent à qualifier. Voir `docs/j10-review-runtime.md`.
+Aucune activation de source réelle, nouveau LOGIN ou envoi. L'arrêt
+d'urgence live, le statut CV V3 et l'automatisation ChatGPT demeurent
+inchangés.
 
 ## Référence opérationnelle et travaux en cours
 

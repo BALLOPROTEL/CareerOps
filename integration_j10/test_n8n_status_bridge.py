@@ -358,7 +358,11 @@ class N8nStatusBridgeTests(unittest.TestCase):
             capture_output=True, text=True, timeout=60)
         self.assertEqual(setup.returncode, 0, "CI review login provisioning failed")
         review_connect = review_connection_factory(host, ca, review_password)
-        review_scope = make_review_scope(review_connect, T)
+        review_scope = make_review_scope(review_connect, T, expected_source=review_source)
+        with self.assertRaises(ValueError), make_review_scope(
+                review_connect, T, expected_source="10.255.255.254" if review_source != "10.255.255.254"
+                else "10.255.255.253")():
+            self.fail("Unexpected source accepted by review scope")
         review_args = {**tls_args, "user": REVIEW_ROLE, "password": review_password}
         connection = review_connect()
         try:
