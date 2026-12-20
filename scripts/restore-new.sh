@@ -41,6 +41,7 @@ if [[ -f "$work/careerops.dump" ]]; then
   # or the original credential, including when restoring a newer archive.
   "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'CREATE ROLE careerops_status_reader NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;'
   "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'CREATE ROLE careerops_n8n_status_reader NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;'
+  "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'CREATE ROLE careerops_review_reader NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;'
   "${dc[@]}" exec -T postgres pg_restore -U postgres -d careerops --exit-on-error < "$work/careerops.dump"
   # pg_restore without --create does not restore database-level ACLs.
   # Recover CONNECT only when the restored wrapper and its grant exist;
@@ -100,11 +101,91 @@ BEGIN
  THEN RAISE EXCEPTION 'Unsafe restored bridge reader privileges'; END IF;
 END;
 $restore_status_acl$;
+-- Same relation-kind guards as provisioning; no privilege checks on indexes.
+DO $restore_review_acl$
+DECLARE t uuid;
+        n integer;
+        names text[] := ARRAY['operator_review_status','operator_review_profile','operator_review_document'];
+        funcs text[] := ARRAY['simulation_status','approved_profile','approved_cv_document'];
+        wrapper_oid oid;
+BEGIN
+ SELECT count(*) INTO n FROM pg_proc p JOIN pg_namespace ns ON ns.oid=p.pronamespace
+ WHERE ns.nspname='careerops' AND p.proname=ANY(names);
+ IF n=0 THEN
+   IF has_database_privilege('careerops_review_reader','careerops','CONNECT,CREATE,TEMP')
+      OR has_schema_privilege('careerops_review_reader','careerops','USAGE,CREATE')
+      OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace ns ON ns.oid=c.relnamespace
+          WHERE ns.nspname='careerops'
+          AND CASE WHEN c.relkind IN ('r','p','v','m','f') THEN
+            has_table_privilege('careerops_review_reader',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+            ELSE false END)
+      OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace ns ON ns.oid=c.relnamespace
+          WHERE ns.nspname='careerops'
+          AND CASE WHEN c.relkind='S' THEN
+            has_sequence_privilege('careerops_review_reader',c.oid,'USAGE,SELECT,UPDATE')
+            ELSE false END)
+      OR EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace ns ON ns.oid=p.pronamespace
+          WHERE ns.nspname='careerops' AND has_function_privilege('careerops_review_reader',p.oid,'EXECUTE'))
+   THEN RAISE EXCEPTION 'Unsafe review reader ACL without wrappers'; END IF;
+   RETURN;
+ END IF;
+ IF n<>3 THEN RAISE EXCEPTION 'Partial review wrappers'; END IF;
+ SELECT tenant.id INTO STRICT t FROM careerops.tenants tenant
+ JOIN pg_proc p ON p.oid=to_regprocedure('careerops.operator_simulation_status()')
+ AND p.proowner='careerops_owner'::regrole AND p.prosecdef AND p.provolatile='s'
+ AND p.prorettype='jsonb'::regtype AND p.pronargs=0
+ AND cardinality(p.proconfig)=1 AND replace(p.proconfig[1],' ','')='search_path=pg_catalog,careerops'
+ AND p.prosrc=format('SELECT careerops.simulation_status(%L::uuid)',tenant.id::text);
+ GRANT CONNECT ON DATABASE careerops TO careerops_review_reader;
+ FOR i IN 1..3 LOOP
+   wrapper_oid:=to_regprocedure(format('careerops.%I()',names[i]));
+   IF NOT EXISTS(SELECT 1 FROM pg_proc p WHERE p.oid=wrapper_oid
+       AND p.proowner='careerops_owner'::regrole AND p.prosecdef AND p.provolatile='s'
+       AND p.prorettype='jsonb'::regtype AND p.pronargs=0
+       AND cardinality(p.proconfig)=1 AND replace(p.proconfig[1],' ','')='search_path=pg_catalog,careerops'
+       AND p.prosrc=format('SELECT careerops.%I(%L::uuid)',funcs[i],t::text))
+      OR NOT has_function_privilege('careerops_review_reader',wrapper_oid,'EXECUTE')
+      OR EXISTS(SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a
+                WHERE p.oid=wrapper_oid AND (a.grantee NOT IN ('careerops_owner'::regrole,'careerops_review_reader'::regrole)
+                  OR (a.grantee='careerops_review_reader'::regrole AND a.is_grantable)))
+      OR has_function_privilege('careerops_status_reader',wrapper_oid,'EXECUTE')
+      OR has_function_privilege('careerops_n8n_status_reader',wrapper_oid,'EXECUTE')
+      OR has_function_privilege('careerops_runtime',wrapper_oid,'EXECUTE')
+   THEN RAISE EXCEPTION 'Unexpected review wrapper or ACL'; END IF;
+ END LOOP;
+ IF NOT EXISTS(SELECT 1 FROM pg_authid WHERE rolname='careerops_review_reader'
+     AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
+     AND NOT rolinherit AND NOT rolreplication AND NOT rolbypassrls AND rolpassword IS NULL)
+ OR EXISTS(SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid IN (m.member,m.roleid)
+     WHERE r.rolname='careerops_review_reader')
+ OR NOT has_database_privilege('careerops_review_reader','careerops','CONNECT')
+ OR has_database_privilege('careerops_review_reader','careerops','CREATE,TEMP')
+ OR NOT has_schema_privilege('careerops_review_reader','careerops','USAGE')
+ OR has_schema_privilege('careerops_review_reader','careerops','CREATE')
+ OR has_schema_privilege('careerops_review_reader','public','CREATE')
+ OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+     WHERE n.nspname='careerops'
+       AND CASE WHEN c.relkind IN ('r','p','v','m','f') THEN
+         has_table_privilege('careerops_review_reader',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+         ELSE false END)
+ OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+     WHERE n.nspname='careerops'
+       AND CASE WHEN c.relkind='S' THEN
+         has_sequence_privilege('careerops_review_reader',c.oid,'USAGE,SELECT,UPDATE')
+         ELSE false END)
+ OR EXISTS(SELECT 1 FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace
+     WHERE n.nspname='careerops' AND f.oid NOT IN
+       (to_regprocedure('careerops.operator_review_status()'),to_regprocedure('careerops.operator_review_profile()'),to_regprocedure('careerops.operator_review_document()'))
+       AND has_function_privilege('careerops_review_reader',f.oid,'EXECUTE'))
+ THEN RAISE EXCEPTION 'Unsafe review reader permissions'; END IF;
+END;
+$restore_review_acl$;
 SQL
   versions=$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c 'SELECT array_agg(version ORDER BY version)::text FROM careerops.schema_migrations')
   [[ "$versions" = "{1}" || "$versions" = "{1,2}" || "$versions" = "{1,2,3}" || "$versions" = "{1,2,3,4}" ]]
   test "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_status_reader' AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication AND NOT rolbypassrls AND rolpassword IS NULL")" = 1
   [[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_n8n_status_reader' AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication AND NOT rolbypassrls AND rolpassword IS NULL")" = 1 ]]
+  [[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_review_reader' AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AND NOT rolreplication AND NOT rolbypassrls AND rolpassword IS NULL")" = 1 ]]
   echo "PASS: business database restored"
 fi
 echo "Restored into isolated project. n8n NOT started. Inspect/deactivate restored workflows before any restart."

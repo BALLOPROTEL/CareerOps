@@ -33,19 +33,31 @@ non instrumentée). Recette réelle n8n/HTTPS/SQL → harnais Python de revue
 sur fixtures approuvées, PDF/message, aucun effet métier, vingt dossiers,
 quota et restauration chiffrée PASS. Aucun déploiement VPS.
 
-Prochaine tranche : transport privé de demande de revue sans corps,
-credential séparée, huit champs agrégés stricts, gate serveur indépendant.
-Qualification CI n8n jetable proposée (#43), non déployée. Premier passage
-CI 4/5 : J02 bloqué par le certificat HTTPS de test (usage de clé absent
-avec validation X.509 stricte). Deux observations P2 de revue Codex :
-en-têtes mal formés masquant les champs suivants, et cible double slash
-normalisée. Correctifs et tests de régression locaux PASS (22 tests du
-périmètre disponible), OpenSSL X.509 strict PASS ; nouvelle CI et revue
-requises avant fusion. Aucun changement de TLS live. Reste notamment la
-composition côté service de confiance avec nouvelle identité SQL dédiée,
-sans étendre les lecteurs existants, puis la source autorisée et le
-stockage privé. Le statut documentaire V3 validé reste fidèle, aucun
-import automatique.
+**#43 fusionnée et certifiée** : main `7c5741eaf053d9eb171cd272eb9ccd17e4ca615e`,
+CI PR et post-fusion 5/5 PASS, 122 tests unitaires. Les deux observations P2 ont été
+corrigées et clôturées après tests de requêtes brutes et nouvelle revue
+Codex sans finding ; Sonar Quality Gate PASS (couverture non instrumentée).
+Recette n8n jetable réelle : POST HTTPS privé vers le moteur Python,
+agrégat exact, PDF/message fictifs, zéro écriture et zéro envoi, refus du
+token de statut, stop/quota et TLS invalides. Les mêmes preuves J02,
+y compris la restauration chiffrée, sont PASS sur ce SHA après fusion.
+Aucun déploiement VPS ni modification de WF01.
+
+Prochaine tranche : identité SQL de composition privée distincte, trois
+fonctions sans argument liées au tenant qualifié déjà existant, NOLOGIN,
+aucune appartenance ni accès aux tables, aucun élargissement des deux
+lecteurs. Qualification #44 : première CI 4/5, J02 arrêté au provisionnement NOLOGIN
+sans détail SQL ; diagnostic CI synthétique borné ajouté. Cause confirmée
+SQLSTATE 42809 : fonction de privilèges des séquences évaluée sur un index
+par réordonnancement des prédicats SQL. Correction CASE pour isoler les
+bons types d'objets dans la provision et la restauration ; refus réel de
+lecture d'une séquence ajouté. Aucun privilège élargi. Nouvelle CI/revue
+exigées ; première revue Codex sans finding et Sonar PASS (couverture non
+instrumentée). Refus inter-tenant, changement
+de scope impossible par appel HTTP, restauration ACL et lecture du
+moteur via rôle désactivé dans les fixtures. L'activation/login, adaptateur
+TLS, source autorisée et stockage privé restent à qualifier. Le statut
+documentaire V3 validé reste fidèle, aucun import automatique.
 
 ## Référence opérationnelle et travaux en cours
 

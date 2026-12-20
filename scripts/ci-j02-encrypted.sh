@@ -74,6 +74,27 @@ for statement in 'SELECT careerops.operator_dashboard_activity();' 'SELECT * FRO
   fi
 done
 echo "PASS: independent n8n bridge ACL restored; NOLOGIN, no credential, dashboard and private data denied"
+# The review identity is deliberately NOLOGIN in this slice. Restore only its
+# exact three ACLs and tenant binding; no secret, membership or broad role.
+[[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_authid WHERE rolname='careerops_review_reader' AND NOT rolcanlogin AND rolpassword IS NULL")" = 1 ]]
+[[ "$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid IN (m.member,m.roleid) WHERE r.rolname='careerops_review_reader';")" = 0 ]]
+for function in operator_review_status operator_review_profile operator_review_document; do
+  q="BEGIN READ ONLY; SET LOCAL ROLE careerops_review_reader; SELECT careerops.$function(); ROLLBACK;"
+  original=$(docker compose exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "$q")
+  restored=$("${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "$q")
+  [[ "$original" = "$restored" && -n "$restored" ]]
+  for role in careerops_status_reader careerops_n8n_status_reader careerops_runtime; do
+    if "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SET ROLE $role; SELECT careerops.$function();" >/dev/null 2>&1; then
+      echo "Restored review wrapper exposed to another role"; exit 1
+    fi
+  done
+done
+for statement in 'SELECT * FROM careerops.cv_documents;' 'SELECT * FROM careerops.cv_artifacts;' 'SELECT last_value FROM careerops.offers_id_seq;' 'SELECT careerops.operator_dashboard_activity();' "SELECT careerops.approved_cv_document('00000000-0000-4000-8000-000000000001');"; do
+  if "${dc[@]}" exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d careerops -c "SET ROLE careerops_review_reader; $statement" >/dev/null 2>&1; then
+    echo "Restored review permissions unsafe"; exit 1
+  fi
+done
+echo "PASS: private composition reader restored NOLOGIN, exact tenant-only approved reads, other roles denied"
 echo "PASS: tenant status ACL restored, reader disabled and no credential restored"
 curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:5678/healthz/readiness
 echo "PASS: encrypted dual database restore, all business rows, n8n fixture, settings, privileges and original readiness"
