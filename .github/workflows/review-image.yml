@@ -22,3 +22,5 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 1
+      - name: Qualify exact archived review image against disposable PostgreSQL
+        run: PYTHONPATH="$PWD" python3 scripts/ci-review-image-integration.py
