@@ -280,13 +280,14 @@ def probe(label, mode, *args, data=None):
     require(result.stdout.splitlines() == ["PASS_PROBE:" + mode], label + ": invalid proof")
 
 
-def peer(topology, ca, token, status, result, *, method="POST", host=REVIEW_HOST, body=None, path="/v1/review-batch"):
+def peer(case, topology, ca, token, status, result, *, method="POST", host=REVIEW_HOST, body=None, path="/v1/review-batch"):
     request = dict(host=host, method=method, token=token, status=status, result=result, body=body, path=path)
-    probe("HTTPS peer", "https", "run", "--rm", *LIMITS, "--network", APP_NET,
+    probe("HTTPS peer " + case, "https", "run", "--rm", *LIMITS, "--network", APP_NET,
           "--add-host", f"{host}:{topology.review_app}",
           "--mount", f"type=bind,source={ca},target=/fixture/ca.crt,readonly",
           "--entrypoint", "/usr/bin/python3", "-i", IMAGE, "-I", "-B", "-c",
           Path("scripts/ci-review-image-probes.py").read_text(), "https", data=json.dumps(request))
+    print("PASS: HTTPS peer " + case, flush=True)
 
 
 def fill_synthetic_quota():
@@ -294,7 +295,7 @@ def fill_synthetic_quota():
     # No review endpoint writes are authorized.
     from uuid import uuid4
     from careerops.domain import offer_key
-    title, employer, ref = "DevOps fixture quota", "Fictional employer", "quota-fixture"
+    title, employer, ref = "devops fixture quota", "fictional employer", "quota-fixture"
     key = offer_key(TENANT, employer, title, ref)
     values = (TENANT, key, employer, title, ref, "fixture", ref)
     offer = int(sql("synthetic quota offer", "SET ROLE careerops_runtime; SELECT careerops.ingest_offer("
@@ -400,28 +401,29 @@ def main():
         initial = fingerprint()
         probe("actual SQL transport", "sql", "exec", container, "/usr/bin/python3",
               "-I", "-B", "-c", probe_code, "sql")
-        peer(topology, app_ca, token, 409, {"error":"review_blocked"})
-        peer(topology, app_ca, secrets.token_urlsafe(32), 401, {"error":"unauthorized"})
-        peer(topology, app_ca, token, 405, {"error":"method_not_allowed"}, method="GET")
-        peer(topology, app_ca, token, 400, {"error":"invalid_request"}, body="x")
-        peer(topology, app_ca, token, None, None, host="wrong.internal")
-        peer(topology, db_ca, token, None, None)
+        peer("stop-active", topology, app_ca, token, 409, {"error":"review_blocked"})
+        peer("wrong-token", topology, app_ca, secrets.token_urlsafe(32), 401, {"error":"unauthorized"})
+        peer("method-denied", topology, app_ca, token, 405, {"error":"method_not_allowed"}, method="GET")
+        peer("nonzero-content-length", topology, app_ca, token, 400, {"error":"invalid_request"}, body="declared")
+        peer("actual-body", topology, app_ca, token, 400, {"error":"invalid_request"}, body="x")
+        peer("wrong-host", topology, app_ca, token, None, None, host="wrong.internal")
+        peer("wrong-ca", topology, db_ca, token, None, None)
         require(fingerprint()==initial, "Denied requests modified business rows")
         print("PASS: exact archived image -> TLS PostgreSQL, actual ACL and HTTPS refusals; stopped; no business writes", flush=True)
         controls(False)
         stack.callback(controls, True)
         before = fingerprint()
-        peer(topology, app_ca, token, 200, EXPECTED)
+        peer("review-only", topology, app_ca, token, 200, EXPECTED)
         require(fingerprint()==before, "Review mutated business rows")
         print("PASS: actual image returned exact review aggregate, no business writes", flush=True)
         fill_synthetic_quota()
         before = fingerprint()
-        peer(topology, app_ca, token, 409, {"error":"review_blocked"})
+        peer("quota-exhausted", topology, app_ca, token, 409, {"error":"review_blocked"})
         require(fingerprint()==before, "Quota denial mutated business rows")
         print("PASS: synthetic quota exhausted, independent review HTTP denied", flush=True)
         controls(True)
         before = fingerprint()
-        peer(topology, app_ca, token, 409, {"error":"review_blocked"})
+        peer("stop-restored", topology, app_ca, token, 409, {"error":"review_blocked"})
         require(fingerprint()==before, "Stop request mutated business rows")
         status = json.loads(sql("final status", f"SELECT careerops.simulation_status('{TENANT}');"))
         require(status["mode"] == "simulation" and status["emergency_stop"] is True
