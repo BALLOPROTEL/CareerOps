@@ -1,8 +1,35 @@
 # État du projet et cycle de vie du portefeuille
 
-Dernière revue : 19 décembre 2026.
+Dernière revue : 20 décembre 2026.
 
 **État vérifié : pilote technique sur VPS, mode simulation, arrêt d'urgence actif.** Aucun envoi réel depuis CareerOps, aucun connecteur réel activé. Cette page ne constitue ni une autorisation de production ni un changement de configuration.
+
+## Dernière preuve opérateur — 20 décembre 2026
+
+**Raccordement privé n8n #41 et septième sauvegarde externe : PASS.** Main
+`f9f348363df8d5fbe91d3270b41e978d1f67e306`, CI post-fusion 6/6 PASS.
+Le pont privé TLS/HTTPS conteneurisé est actif, identité SQL dédiée au
+moindre privilège, réseaux internes distincts, aucun port publié. La
+qualification opérateur de la credential n8n (chiffrée, refus token/CA) et
+la recette Compose restaurée isolée sont PASS. n8n métier raccordé, WF01
+importé **non publié**, exécution manuelle bloquée par l'arrêt d'urgence.
+WF00, PostgreSQL, dashboard #39, profil V3, données métier et accès privés
+préservés. Septième copie externe chiffrée `careerops-20261220T123523Z.age`
+vérifiée et restaurée ; V3, WF00/WF01, projet et credential chiffrée exacts,
+deux lecteurs restaurés NOLOGIN, refus SQLSTATE 42501, déchiffrement natif
+exact du credential dans le clone sans route/CA vers le pont, export tmpfs
+supprimé, service clone jamais démarré, clone détruit. Contrôles live
+avant/après PASS. La restauration du transport privé reste à reprovisionner
+et requalifier séparément. Réserves cloud-init, rotation TLS, couverture
+Sonar et revue Codex Security indépendante indisponible maintenues ;
+qualification de sécurité alternative #41 documentée, pas de substitution
+à un résultat Codex absent. Simulation, stop actif, zéro envoi CareerOps,
+automatisation ChatGPT préservée. Aucun connecteur externe autorisé.
+
+Prochaine tranche : préparation de dossiers privés J03–J04, recette
+séquentielle n8n/HTTPS/SQL → harnais Python de revue sur fixtures. Le
+transport métier d'exécution n8n → Python reste distinct et non déployé.
+Le statut documentaire V3 validé reste fidèle, aucun import automatique.
 
 ## Référence opérationnelle et travaux en cours
 
@@ -36,12 +63,12 @@ Main code certifiée : `3de05a964944e430cb7ce45a3f5af83bf000ba3e` (PR #38, 6/6 w
 | J02 | Schéma 004 et profils versionnés, restauration V2 vérifiée ; V3 approuvée, copie externe et restauration V3 vérifiées ; arrêt actif. |
 | J03 | Qualification et déduplication sur fixtures ; sources réelles à autoriser et vérifier. |
 | J04 | Baseline V2.3 corrigée et fusionnée ; recette sur profil V2 privé et revue visuelle des trois CV PASS ; V3 approuvée et trois nouvelles variantes vérifiées. Qualification documentaire en simulation ; personnalisation sur offres réelles et preuves encore soumises à la gouvernance de la bascule. |
-| J05 | Recette PDF/registre sur PostgreSQL fictif intégrée à main ; aucun OAuth ni envoi, runtime n8n métier à intégrer. |
+| J05 | Recette PDF/registre sur PostgreSQL fictif intégrée à main ; aucun OAuth ni envoi ; pont de statut n8n raccordé et restauré, orchestration d'écriture métier restante. |
 | J06 | Playwright hors réseau intégré à main ; parcours réels autorisés et isolation VPS à qualifier. |
 | J07 | Secours TinyFish simulé intégré à main ; budget durable et fournisseur non activés. |
 | J08 | Réconciliation locale fictive intégrée à main ; persistance et intégration à réaliser. |
 | J09 | Interface opérateur HTML privée, lecture seule et aperçus offline implémentés ; interface fusionnée #29, 5/5 workflows push PASS ; photographie réelle V3 du VPS rendue et revue sur navigateur. PR #30 fusionnée et certifiée 5/5 après fusion ; transport TLS et refus d’accès, parcours n8n, restauration des ACL sans LOGIN, quatre signalements SonarCloud et une revue de restauration corrigés. Préflight VPS lecture seule PASS (réseau interne sans port publié, rôle absent, TLS off, dépendance psycopg2 absente, service absent, port libre). Réserve : cloud-init.service, Network Stage, seul service système signalé en échec ; pas de changement réseau ni relance cloud-init. Staging hôte #31 PASS après réconciliation APT ; service installé, inactif et désactivé, aucune credential. Recette TLS/HBA/SCRAM/ACL/dashboard et rollback sur restauration V3 isolée PASS le 19 décembre. Provisionnement NOLOGIN sur VPS et sauvegarde externe/restauration des ACL et données V3 PASS le 19 décembre ; TLS/HBA inchangés et service inactif. Activation VPS réelle et tests TLS/HBA/SCRAM/ACL/systemd/HTTP PASS le 19 décembre après correctif #35 ; service actif en loopback, démarrage automatique désactivé. Recette navigateur Windows via tunnel SSH confirmée le 19 décembre ; actualisation privée qualifiée techniquement sur VPS le 19 décembre (PR #37, revue visuelle post-actualisation restante), rotation certificat et alertes/métriques durables restantes. |
-| J10 | 20 dossiers fictifs, quota, rollback et restauration testés, fusion #25 (CI push 4/4 PASS) ; n8n isolé 6 cas PASS puis fusion #26 ; contrat HTTP de lecture et recette n8n/SQL intégrés sur main et certifiés CI (#27) ; adaptateur DB-API dédié qualifié en CI (#28), lecteur privé VPS qualifié avec sauvegarde/restauration des ACL sans LOGIN, transport TLS et dashboard privé actifs ; pont n8n métier distinct, orchestration métier complète, recette opérateur du déploiement futur, bascule et mesures réelles restantes. Recette opérateur de récupération sans déploiement et contrôle des documents PASS. |
+| J10 | 20 dossiers fictifs, quota, rollback et restauration testés, fusion #25 (CI push 4/4 PASS) ; n8n isolé 6 cas PASS puis fusion #26 ; contrat HTTP de lecture et recette n8n/SQL intégrés sur main et certifiés CI (#27) ; adaptateur DB-API dédié qualifié en CI (#28), lecteur privé VPS qualifié avec sauvegarde/restauration des ACL sans LOGIN, transport TLS et dashboard privé actifs ; pont #41 raccordé et testé, septième sauvegarde/restauration qualifiée ; orchestration métier complète, bascule et mesures réelles restantes. Recette opérateur de récupération sans déploiement et contrôle des documents PASS. |
 
 ## Mise à jour du CV et des preuves
 
