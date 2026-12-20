@@ -21,6 +21,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from test_postgres import db, quote, controls, ingest, prepare, reserve
+from review_pipeline import prove_review_after_gate, prove_review_blocked
 from careerops.status_http import make_status_handler
 from careerops.dashboard_activity import read_activity
 from careerops.dashboard_service import connection_factory, DB_HOST, build_server
@@ -90,9 +91,10 @@ class N8nStatusBridgeTests(unittest.TestCase):
         db(f"INSERT INTO careerops.offers(tenant_id,canonical_key,employer,title) "
            f"SELECT '{T}',encode(sha256(convert_to('activity-fixture-'||i,'UTF8')),'hex'), "
            "'Fictional employer','Fixture offer '||i FROM generate_series(1,26) i")
-        draft = json.dumps({"version": 1, "name": "PRIVATE-CONTACT-FIXTURE", "headline": "Fixture",
-                            "contact": [], "facts": [{"id": "fixture", "approved": True}],
-                            "approved": False, "locale": "fr"})
+        # Full synthetic documentary profile for actual review PDF generation.
+        document = json.loads(Path("fixtures/cv.synthetic.json").read_text())
+        document.update(name="PRIVATE-CONTACT-FIXTURE", approved=False)
+        draft = json.dumps(document)
         self.assertEqual(db(f"SELECT careerops.put_cv_document('{T}',{quote(draft)}::jsonb)"), "1")
         db(f"SELECT careerops.approve_cv_document('{T}',1)")
         # Only the disposable CI cluster may enable this synthetic login.
@@ -406,10 +408,12 @@ class N8nStatusBridgeTests(unittest.TestCase):
         dashboard(0, "Arrêt d’urgence actif")
         self.assertEqual(reservations(), 0)
         run_case("stopped", token, 200, False)
+        prove_review_blocked(self, T)
         self.assertEqual(reservations(), 0)
         controls(T, False, 1)
         dashboard(0, "Simulation uniquement")
         run_case("allowed", token, 200, True)
+        prove_review_after_gate(self, T)
         self.assertEqual(reservations(), 0, "read-only review must not consume quota")
         run_case("unauthorized", "invalid-" + secrets.token_urlsafe(32), 401, False)
         run_case("wronghost", token, None, False, target="wrong.internal")
@@ -422,9 +426,10 @@ class N8nStatusBridgeTests(unittest.TestCase):
         self.assertEqual(reserve(T, app), "simulated")
         dashboard(1, "Quota de simulation épuisé")
         run_case("quota", token, 200, False)
+        prove_review_blocked(self, T)
         self.assertEqual(reservations(), 1)
         # Synthetic review artifact and ledger through already qualified business APIs.
-        db(f"SELECT careerops.store_cv_artifacts('{T}',{app},1,1,'[\"fixture\"]'::jsonb,"
+        db(f"SELECT careerops.store_cv_artifacts('{T}',{app},1,1,'[\"exp1\"]'::jsonb,"
            "convert_to('%PDF-1.0 fixture','UTF8'),'PRIVATE-MESSAGE-FIXTURE')", runtime=True)
         reservation = db(f"SELECT request_id FROM careerops.reservations WHERE tenant_id='{T}' AND application_id={app}")
         db(f"SELECT careerops.record_simulated_delivery('{T}',{app},'{reservation}',1)", runtime=True)
@@ -438,7 +443,7 @@ class N8nStatusBridgeTests(unittest.TestCase):
         # Trusted disposable test harness alone adjusts its synthetic daily limit.
         controls(T, False, 2)
         self.assertEqual(reserve(T, older_app), "simulated")
-        db(f"SELECT careerops.store_cv_artifacts('{T}',{older_app},1,1,'[\"fixture\"]'::jsonb,"
+        db(f"SELECT careerops.store_cv_artifacts('{T}',{older_app},1,1,'[\"exp1\"]'::jsonb,"
            "convert_to('%PDF-1.0 fixture','UTF8'),'PRIVATE-MESSAGE-FIXTURE')", runtime=True)
         older_reservation = db(f"SELECT request_id FROM careerops.reservations WHERE tenant_id='{T}' AND application_id={older_app}")
         db(f"SELECT careerops.record_simulated_delivery('{T}',{older_app},'{older_reservation}',1)", runtime=True)
