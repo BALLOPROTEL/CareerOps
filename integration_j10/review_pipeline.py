@@ -1,7 +1,8 @@
 """Trusted CI harness: after an actual n8n gate, exercise private review.
 
-Only the test harness reads the full fixture profile. The separate ephemeral
-review endpoint returns only aggregate counts. No reader privilege changes.
+Only the test harness reads the full fixture profile through the private
+NOLOGIN composition role. The ephemeral endpoint returns aggregate counts.
+No actual LOGIN, production credential or reader privilege expansion.
 """
 from contextlib import contextmanager
 from dataclasses import replace
@@ -24,12 +25,15 @@ class FixtureReadRepository:
         self.tenant_id = str(UUID(tenant))
 
     def _read(self, function):
-        # Fixed test-only function names; no client-supplied SQL. A new read-only
+        # Fixed no-argument tenant-bound functions; no client-supplied SQL. A new read-only
         # transaction per lookup preserves observation of committed state changes.
-        if function not in {"approved_profile", "simulation_status", "approved_cv_document"}:
+        wrappers = {"approved_profile": "operator_review_profile",
+                    "simulation_status": "operator_review_status",
+                    "approved_cv_document": "operator_review_document"}
+        if function not in wrappers:
             raise AssertionError("Unexpected CI function")
-        return json.loads(db("BEGIN READ ONLY; SET LOCAL ROLE careerops_runtime; "
-                             f"SELECT careerops.{function}('{self.tenant_id}'); ROLLBACK;"))
+        return json.loads(db("BEGIN READ ONLY; SET LOCAL ROLE careerops_review_reader; "
+                             f"SELECT careerops.{wrappers[function]}(); ROLLBACK;"))
 
     def approved_profile(self):
         return self._read("approved_profile")

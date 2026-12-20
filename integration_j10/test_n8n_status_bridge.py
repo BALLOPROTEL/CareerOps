@@ -99,6 +99,63 @@ class N8nStatusBridgeTests(unittest.TestCase):
         draft = json.dumps(document)
         self.assertEqual(db(f"SELECT careerops.put_cv_document('{T}',{quote(draft)}::jsonb)"), "1")
         db(f"SELECT careerops.approve_cv_document('{T}',1)")
+        # Distinct approved profile and document for a second synthetic tenant.
+        other_payload = json.dumps({"target_roles": ["OUTSIDE-ROLE-FIXTURE"],
+                                    "skills": ["OUTSIDE-SKILL-FIXTURE"],
+                                    "availability": "2027-09-01"})
+        self.assertEqual(db(f"SELECT careerops.put_profile('{other}',{quote(other_payload)}::jsonb)",
+                            runtime=True), "1")
+        db(f"SELECT careerops.approve_profile('{other}',1)")
+        other_document = {**document, "name": "OUTSIDE-CONTACT-FIXTURE"}
+        self.assertEqual(db(f"SELECT careerops.put_cv_document('{other}',"
+                            f"{quote(json.dumps(other_document))}::jsonb)"), "1")
+        db(f"SELECT careerops.approve_cv_document('{other}',1)")
+        # Separate disabled composition identity: reject wrong tenant before grants.
+        review_sql = Path("scripts/provision-review-reader.sql").read_text()
+        def provision_review(tenant):
+            return subprocess.run([*psql, "-v", f"review_tenant={tenant}"],
+                                  input=review_sql, capture_output=True, text=True, timeout=60)
+        before_identity = counters(T)
+        self.assertNotEqual(provision_review(other).returncode, 0)
+        self.assertEqual(db("SELECT count(*) FROM pg_roles WHERE rolname='careerops_review_reader'"), "0")
+        self.assertEqual(provision_review(T).returncode, 0, "Review NOLOGIN provisioning failed")
+        self.assertNotEqual(provision_review(T).returncode, 0, "Existing identity must not be overwritten")
+        self.assertEqual(db("SELECT count(*) FROM pg_authid WHERE rolname='careerops_review_reader' "
+                            "AND NOT rolcanlogin AND rolpassword IS NULL"), "1")
+        for wrapper, source in (
+            ("operator_review_status", "simulation_status"),
+            ("operator_review_profile", "approved_profile"),
+            ("operator_review_document", "approved_cv_document"),
+        ):
+            actual = db("BEGIN READ ONLY; SET LOCAL ROLE careerops_review_reader; "
+                        f"SELECT careerops.{wrapper}(); ROLLBACK;")
+            self.assertTrue(json.loads(actual) == json.loads(db(f"SELECT careerops.{source}('{T}')")),
+                            "Review wrapper did not return exact authorized data")
+            self.assertNotIn("OUTSIDE-", actual)
+        def denied_as(role, statement):
+            result = subprocess.run([*psql, "-v", "VERBOSITY=verbose"],
+                input=f"BEGIN READ ONLY; SET LOCAL ROLE {role}; {statement}; ROLLBACK;",
+                capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(result.returncode, 0, "Unexpected review permission")
+            self.assertIn("42501", result.stderr, "Expected actual permission denial")
+        for statement in (
+            f"SELECT careerops.approved_profile('{other}')",
+            f"SELECT careerops.approved_cv_document('{other}')",
+            f"SELECT careerops.simulation_status('{other}')",
+            f"SELECT careerops.reserve_simulation('{T}',1,'{uuid4()}')",
+            "SELECT * FROM careerops.cv_documents",
+            "SELECT * FROM careerops.cv_artifacts",
+            "SELECT * FROM careerops.simulation_ledger",
+            "SELECT careerops.operator_dashboard_activity()",
+            "SELECT careerops.operator_simulation_status()",
+        ):
+            denied_as("careerops_review_reader", statement)
+        for role in ("careerops_status_reader", "careerops_n8n_status_reader", "careerops_runtime"):
+            for wrapper in ("operator_review_status", "operator_review_profile", "operator_review_document"):
+                denied_as(role, f"SELECT careerops.{wrapper}()")
+        self.assertEqual(counters(T), before_identity)
+        print("PASS: private composition NOLOGIN, exact tenant-only approved reads, actual ACL denials; no business writes",
+              flush=True)
         # Only the disposable CI cluster may enable this synthetic login.
         # Keep the fixture until encrypted backup/restore verifies that ACLs
         # survive but the login and password do not.
@@ -213,7 +270,6 @@ class N8nStatusBridgeTests(unittest.TestCase):
             f"SELECT careerops.approved_profile('{T}'::uuid)",
             f"SELECT careerops.set_controls('{T}'::uuid,false,10)",
             f"SELECT careerops.reserve_simulation('{T}'::uuid,1::bigint,'{T}'::uuid)",
-            "SET ROLE careerops_runtime",
             "CREATE TABLE careerops.unauthorized(id integer)",
         ):
             connection = psycopg2.connect(**tls_args, options="-c default_transaction_read_only=off")
@@ -252,7 +308,6 @@ class N8nStatusBridgeTests(unittest.TestCase):
             f"SELECT careerops.set_controls('{T}'::uuid,false,10)",
             f"SELECT careerops.reserve_simulation('{T}'::uuid,1::bigint,'{T}'::uuid)",
             "SET ROLE careerops_status_reader",
-            "SET ROLE careerops_runtime",
             "CREATE TABLE careerops.unauthorized(id integer)",
         ):
             connection = psycopg2.connect(**bridge_args, options="-c default_transaction_read_only=off")
