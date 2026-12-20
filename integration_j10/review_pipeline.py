@@ -5,6 +5,7 @@ The ephemeral endpoint returns aggregate counts, never private documents.
 No production credential or reader privilege expansion.
 """
 from dataclasses import replace
+from datetime import timedelta
 from hashlib import sha256
 from http.client import HTTPResponse
 import json
@@ -16,8 +17,7 @@ from unittest.mock import patch
 from careerops.discovery import Board, parse_feed
 from careerops.review_batch import prepare_review_batch
 from careerops.review_http import REVIEW_PATH, make_snapshot_review_handler
-from careerops.review_service import build_https_snapshot_review
-from careerops.review_sources import load_review_snapshot
+from careerops.review_service import build_https_operator_review
 from test_postgres import db
 
 
@@ -33,7 +33,7 @@ def fixture_offers():
     return (first, replace(first, source="fixture-alias", external_id="alias"), second, senior)
 
 
-def fixture_snapshot(now):
+def fixture_operator_inputs(now):
     # Synthetic feed bytes and exact authorized Board. No network acquisition.
     board = Board("greenhouse", "fictional-ci", "Fictional employer", ("boards.greenhouse.io",))
     rows = [
@@ -48,8 +48,21 @@ def fixture_snapshot(now):
     raw = json.dumps({"version": 1, "source": board.source,
                       "observed_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
                       "payload": {"jobs": rows}}).encode("utf-8")
-    return load_review_snapshot(raw, expected_sha256=sha256(raw).hexdigest(),
-                                approved_boards=(board,), now=now)
+    # Exact synthetic catalog and independent operator credential. Mark the
+    # source as verified on day -30 to exercise expiry at UTC midnight before
+    # the 24-hour snapshot TTL. No real approval or source call.
+    catalog = json.dumps({"version": 1, "sources": [{
+        "provider": board.provider, "slug": board.slug, "employer": board.employer,
+        "region": board.region, "allowed_hosts": list(board.allowed_hosts),
+        "careers_url": "https://example.invalid/careers",
+        "board_url": "https://boards.greenhouse.io/fictional-ci",
+        "verified_on": (now.date() - timedelta(days=30)).isoformat(), "enabled": True,
+    }]}).encode("utf-8")
+    approval = json.dumps({"version": 1, "source": board.source,
+        "catalog_sha256": sha256(catalog).hexdigest(), "snapshot_sha256": sha256(raw).hexdigest(),
+        "approved_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "approved": True, "egress_qualified": True}).encode("utf-8")
+    return catalog, raw, approval
 
 
 def counters(tenant):
@@ -99,7 +112,7 @@ def build_fixture_review_server(repository_scope, token, address, cert, key, obs
         return ObservedHandler
 
     with patch("careerops.review_service.make_snapshot_review_handler", side_effect=observe_handler):
-        return build_https_snapshot_review(repository_scope, fixture_snapshot(clock()), token,
+        return build_https_operator_review(repository_scope, *fixture_operator_inputs(clock()), token,
                                            address=address, cert_file=cert, key_file=key, clock=clock)
 
 
