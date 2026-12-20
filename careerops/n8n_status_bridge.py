@@ -77,6 +77,13 @@ def make_bridge_scope(connect):
 
 
 def build_https_bridge(repository_scope, token, *, address, cert_file, key_file, port=0):
+    """Private status-only listener; no host configuration is provisioned."""
+    return build_private_https_server(
+        make_status_handler(repository_scope, token), address=address,
+        cert_file=cert_file, key_file=key_file, port=port)
+
+
+def build_private_https_server(handler, *, address, cert_file, key_file, port=0):
     """Bind only a private IPv4 or loopback, with bounded TLS handshake workers.
 
     The caller must provide a private certificate/key, trusted network and
@@ -85,7 +92,7 @@ def build_https_bridge(repository_scope, token, *, address, cert_file, key_file,
     addr = ip_address(address)
     if addr.version != 4 or (str(addr) != "127.0.0.1" and not private_ipv4(addr)):
         raise ValueError("Private bridge address required")
-    if not isinstance(port, int) or not 0 <= port <= 65535:
+    if type(port) is not int or not 0 <= port <= 65535:
         raise ValueError("Invalid bridge port")
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -134,4 +141,4 @@ def build_https_bridge(repository_scope, token, *, address, cert_file, key_file,
             # Do not log request details, TLS credentials or backend errors.
             pass
 
-    return BridgeServer((str(addr), port), make_status_handler(repository_scope, token))
+    return BridgeServer((str(addr), port), handler)
