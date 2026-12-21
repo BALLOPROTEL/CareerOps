@@ -22,6 +22,16 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 1
+      - name: Build, scan and smoke exact status bridge archive on this runner
+        run: bash scripts/ci-status-bridge-image.sh
+      - name: Retain exact joint-fixture status image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: joint-status-bridge-image-${{ github.sha }}
+          path: bridge-image-artifact/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
       - name: Install distro bcrypt for one-use synthetic n8n owner hash
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-bcrypt
       - name: Qualify exact archived review image against disposable PostgreSQL

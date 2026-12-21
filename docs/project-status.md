@@ -27,15 +27,32 @@ synthétique et stop restauré. Push J02 50766603621 : n8n réel vers
 harnais de statut et de revue, restauration chiffrée, ACL et NOLOGIN PASS.
 Aucune activation VPS.
 
-**Tranche candidate suivante (CI uniquement)** : client n8n réel sur
-l'image review exacte avec credential HTTP Header Auth native chiffrée,
-workflow manuel inactif, six cas, empreintes métier et isolation après
-chacun. Cinq tests purs locaux PASS ; Docker réel à qualifier par CI.
-Voir `docs/j10-review-n8n-native.md`. Le parcours conjoint des deux images
-exactes et des deux credentials, la charge et la recette opérateur restent
-distincts. Pas de changement du statut CV V3 approuvé, ni du pilote, ni
-de l'automatisation ChatGPT. Dernière preuve VPS fournie par l'opérateur
-ci-dessous ; aucun nouveau contrôle live n'est allégué.
+**#52 fusionnée et certifiée** : head qualifié
+`2968375cd1b2961f8605e678bd2ca6009e65b696`, main
+`48ed5e0c1fd4056a926c1533fe4d87cc5f876f6b`. Six workflows PR PASS
+(173 tests unitaires), six workflows push PASS, Quality Gate Sonar PASS,
+0 nouveau problème/accepté/hotspot, deux fils corrigés puis résolus,
+couverture Sonar 0,0 % non instrumentée. Revue de code Codex exacte sans
+constat, revue spécialisée indisponible (réserve maintenue).
+Preuve pré-fusion : https://github.com/BALLOPROTEL/CareerOps/pull/52#issuecomment-7907901886.
+Push Review image 50772041265 / job 156676878580 : image exacte
+`sha256:9b0c0af69fc73a53f4ef65a6c9965792f2769eae6661e35419ba94e8bc4b8dd6`,
+six cas n8n natifs, dix sondes HTTPS, credential chiffrée, workflow
+inactif, refus TLS, agrégat exact, aucune écriture métier ou soumission,
+stop restauré. Push J02 50772041320 / job 156676878574 : restauration
+chiffrée, ACL et NOLOGIN PASS.
+
+**Tranche candidate suivante (CI uniquement)** : cohabitation des deux
+images archivées exactes dans le même environnement disposable, avec
+identités PostgreSQL/SCRAM et HTTP indépendantes, HBA /32, refus
+croisés, CAs séparées, compteurs exacts et empreintes inchangées.
+Conservation du rapport Trivy et des empreintes de l'image de statut
+au même niveau que l'image de revue. Les deux credentials n8n dans un
+même workflow restent à qualifier ensuite ; aucune preuve de ce parcours
+complet n'est alléguée. Voir `docs/j10-joint-images.md`. Aucun changement
+du statut CV V3 approuvé, ni du pilote, ni de l'automatisation ChatGPT.
+Dernière preuve VPS fournie par l'opérateur ci-dessous ; aucun nouveau
+contrôle live.
 
 ## Dernière preuve opérateur — 20 décembre 2026
 
