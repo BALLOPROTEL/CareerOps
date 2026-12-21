@@ -2,7 +2,7 @@
 
 Plateforme personnelle d'automatisation de recherche d'emploi : qualification des offres, CV personnalisés, candidature, suivi et réponses courantes aux recruteurs.
 
-**État au 19 décembre 2026 : pilote technique déployé sur VPS, mode simulation uniquement, arrêt d’urgence actif.** Le schéma métier 004 et le dashboard opérateur privé en lecture seule sont déployés et qualifiés techniquement ; le dashboard reste volontairement sans démarrage automatique. La recette navigateur Windows via tunnel SSH est confirmée (19 décembre) ; l'actualisation manuelle et automatique est qualifiée techniquement sur le VPS (PR #37, revue visuelle post-actualisation restante). Les pages métier privées et l'orchestration n8n restent à qualifier et déployer séparément. Aucun connecteur réel activé, aucun envoi réel depuis ce projet. Voir [état vérifié et règles de mise à jour du portefeuille](docs/project-status.md).
+**Priorité au 21 décembre 2026 : MVP métier — [10 offres réelles, 10 CV personnalisés, zéro envoi](docs/mvp-review.md).** Gel des évolutions non indispensables. Dernière preuve opérateur VPS : 20 décembre ; pilote privé en simulation, arrêt d’urgence actif, dashboard et pont HTTPS, zéro envoi CareerOps. Le stockage chiffré a passé les recettes CI #56/#57 ; aucune nouvelle opération ni activation VPS. La page privée de revue du MVP doit encore être qualifiée et reçue par l'opérateur sur données réelles. Elle ne modifie pas le dashboard déployé. Voir [état vérifié](docs/project-status.md).
 
 ## Objectifs
 - 10 candidatures pertinentes par jour, priorité aux annonces ouvertes ; spontanées en complément.
@@ -26,4 +26,5 @@ python -m unittest discover -s tests -v
 - [Runbook infrastructure J01](docs/j01-deployment.md)
 
 La tâche ChatGPT actuelle reste seule responsable des envois réels jusqu'à une bascule explicite, après recette et réconciliation du registre. Ne jamais placer de données candidat, CV réels, secrets ou exports d'e-mails dans Git.
+
 
