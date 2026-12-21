@@ -29,13 +29,39 @@ empreintes, refus d'une mauvaise clé et d'un chiffré modifié/tronqué. Le
 répertoire et les clés de recette sont supprimés en fin de test. Aucune
 donnée du VPS n'est appelée.
 
+## Publication privée candidate (#57)
+
+Un module opérateur distinct reçoit un descripteur déjà ouvert vers un
+répertoire approuvé et une configuration de confiance tenant/destinataire.
+Il refuse un tenant différent et un répertoire non détenu par l'UID effectif
+ou dont les droits diffèrent de 0700. Cette association est un contrôle
+de cohérence ; la provenance de la configuration et l'authentification
+de l'opérateur ne sont pas démontrées par ce module.
+
+L'archive est générée et chiffrée comme en #56, puis écrite uniquement sous
+forme chiffrée dans un fichier temporaire opaque créé en exclusivité
+(0600, sans suivre un lien symbolique). Le contenu est synchronisé sur disque.
+Le contexte est revérifié avant la publication par lien atomique sans
+écrasement. Le fichier temporaire est ensuite retiré et le répertoire
+synchronisé. En cas d'échec après publication, le nom opaque est remonté
+pour réconciliation ; aucun retry automatique. Une interruption brutale
+peut laisser un fichier pending chiffré, à traiter par l'opérateur.
+
+J02 réutilise la recette réelle age/PDF sur le fichier créé par cette
+primitive, avec un dossier distinct des clés de test et vérification
+des permissions, de l'intégrité, de l'absence de fichier pending et des
+refus cryptographiques. Les tests locaux couvrent également les collisions,
+symlinks, défauts de permissions, changement de stop et échecs de publication.
+
 ## Réserves
 
-Ce lot ne constitue ni une solution de stockage durable ni un export
-opérateur autorisé. Une tranche distincte devra définir et qualifier
-l'association tenant/destinataire, la publication atomique sans écrasement,
-la conservation, la restauration opérateur, les droits et la rotation de
-clés, sans ajouter de droit d'écriture au lecteur n8n. La recette ne
-démontre pas de garantie atomique face à un changement d'état concurrent.
-Ne pas brancher le module à un workflow ou à un endpoint avant cette
-qualification et la recette opérateur. Le VPS reste inchangé.
+La primitive de publication est candidate, pas un service de stockage
+durable opérationnel ni un export opérateur autorisé. Restent à qualifier
+la provenance de l'association tenant/destinataire et du répertoire,
+la limite de stockage totale, la conservation, la réconciliation après
+interruption, la restauration opérateur, les droits et la rotation de clés,
+sans ajouter de droit d'écriture au lecteur n8n. L'atomicité du fichier
+n'est pas une transaction avec la base : aucune garantie atomique face à
+un changement d'état concurrent. Aucune garantie de durabilité du VPS
+avant recette sur son système de fichiers. Ne pas brancher le module à un
+workflow ou à un endpoint avant ces qualifications. Le VPS reste inchangé.

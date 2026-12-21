@@ -8,7 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from scripts.review_archive import encrypt_review_archive
+from scripts.review_archive_store import ArchiveDestination, publish_review_archive
 from test_review_batch import ReadRepository, OFFER
 
 
@@ -34,17 +34,27 @@ class ReviewArchiveRoundtrip(unittest.TestCase):
             directory = Path(tmp)
             identity, recipient = self.key(directory, "fixture.agekey")
             other, _ = self.key(directory, "wrong.agekey")
-            encrypted = encrypt_review_archive(repo, [OFFER], recipient=recipient)
+            # Real publication path, with the key files outside the archive directory.
+            archives = directory / "archives"
+            archives.mkdir(mode=0o700)
+            fd = os.open(archives, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                name = publish_review_archive(
+                    repo, [OFFER],
+                    destination=ArchiveDestination(repo.tenant_id, recipient),
+                    directory_fd=fd,
+                )
+            finally:
+                os.close(fd)
+            self.assertRegex(name, r"^review-[0-9a-f]{32}\.age$")
+            archive = archives / name
+            encrypted = archive.read_bytes()
             self.assertTrue(encrypted.startswith(b"age-encryption.org/v1\n"))
             self.assertNotIn(b"Fictional Co", encrypted)
             self.assertNotIn(b"%PDF-", encrypted)
-
-            # Exercise private file storage and read-back, without a plaintext file.
-            archive = directory / "fixture.age"
-            # Explicit private mode regardless of the runner's umask.
-            with os.fdopen(os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
-                stream.write(encrypted)
             self.assertEqual(archive.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(archive.stat().st_nlink, 1)
+            self.assertEqual({p.name for p in archives.iterdir()}, {name})
             restored = self.decrypt(archive.read_bytes(), identity)
             self.assertEqual(restored.returncode, 0)
             envelope = json.loads(restored.stdout)
@@ -69,7 +79,7 @@ class ReviewArchiveRoundtrip(unittest.TestCase):
             for damaged in (encrypted[:-1], encrypted[:-1] + bytes([encrypted[-1] ^ 1])):
                 self.assertNotEqual(self.decrypt(damaged, identity).returncode, 0)
             self.assertEqual({p.name for p in directory.iterdir()},
-                             {"fixture.age", "fixture.agekey", "wrong.agekey"})
+                             {"archives", "fixture.agekey", "wrong.agekey"})
         self.assertEqual(repo.state["simulated_today"], 0)
         self.assertEqual(repo.state["applications_sent"], 0)
 
