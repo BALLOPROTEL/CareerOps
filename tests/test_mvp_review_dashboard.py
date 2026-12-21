@@ -64,6 +64,9 @@ class MVPReviewTests(unittest.TestCase):
         self.assertEqual(page.count("À relire — non envoyée"), 10)
         self.assertIn("Fictional fixture-a", page)
         self.assertIn("Fictional fixture-b", page)
+        self.assertIn("Capacité quotidienne restante atteinte : <strong>2</strong>", page)
+        for n in range(1, 11):
+            self.assertIn(f'download="cv-{n}.pdf"', page)
 
     def test_shortage_is_visible_and_senior_not_padded(self):
         review = self.prepare([source_input("fixture-a", 3), source_input("fixture-b", 6, senior=True)])
@@ -71,7 +74,25 @@ class MVPReviewTests(unittest.TestCase):
         page = render_review_page(review)
         self.assertIn("3/10", page)
         self.assertIn("Lot incomplet", page)
+        self.assertIn("Il manque 7 CV", page)
+        self.assertIn("Adéquation au profil à vérifier : <strong>6</strong>", page)
         self.assertNotIn("Senior DevOps", page)
+
+    def test_capacity_shortage_is_explained(self):
+        self.repo.state["simulated_today"] = 7
+        review = self.prepare([source_input("fixture-a", 10)])
+        page = render_review_page(review)
+        self.assertEqual(len(review.drafts), 3)
+        self.assertIn("Il manque 7 CV", page)
+        self.assertIn("Capacité quotidienne restante atteinte : <strong>7</strong>", page)
+        self.assertEqual(self.repo.state["simulated_today"], 7)
+        self.assertEqual(review.batch.summary()["applications_sent"], 0)
+
+    def test_insufficient_source_count_is_visible(self):
+        page = render_review_page(self.prepare([source_input("fixture-a", 2)]))
+        self.assertIn("2/10", page)
+        self.assertIn("Il manque 8 CV", page)
+        self.assertNotIn("Offres sans CV", page)
 
     def test_bad_approval_and_duplicate_source_refused(self):
         data = source_input("fixture-a", 6)

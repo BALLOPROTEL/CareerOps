@@ -46,13 +46,19 @@ class MVPRealReview(unittest.TestCase):
                     status, headers, pdf = request(f"{PATH}/cv/{n}", headers=auth)
                     self.assertEqual(status, 200)
                     self.assertEqual(headers["Content-Type"], "application/pdf")
+                    self.assertEqual(headers["Content-Disposition"], "attachment")
                     self.assertEqual(headers["Cache-Control"], "no-store")
                     self.assertTrue(pdf.startswith(b"%PDF-"))
                     self.assertTrue(pdf.rstrip().endswith(b"%%EOF"))
                     digests.add(sha256(pdf).hexdigest())
                 self.assertEqual(len(digests), 10)
-                for bad in (PATH + "/cv/11", PATH + "/cv/01", PATH + "/cv/1?x=1", "/dashboard"):
-                    self.assertEqual(request(bad, headers=auth)[0], 404)
+                for bad in (PATH + "/cv/11", PATH + "/cv/01", PATH + "/cv/1?x=1",
+                            PATH + "/cv/1%0d%0aX-Injected:attacker", "/dashboard"):
+                    status, headers, body = request(bad, headers=auth)
+                    self.assertEqual(status, 404)
+                    self.assertNotIn("Content-Disposition", headers)
+                    self.assertNotIn("X-Injected", headers)
+                    self.assertNotIn(b"attacker", body)
             finally:
                 server.shutdown()
                 worker.join(timeout=5)

@@ -6,6 +6,7 @@ control changes, filesystem exports, reservation, email or submission.
 Serve only on local loopback or through an explicitly approved SSH tunnel.
 """
 from base64 import b64encode
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from hmac import compare_digest
@@ -25,6 +26,15 @@ from scripts.review_archive import MAX_PDF_BYTES, MAX_MESSAGE_BYTES
 PATH = "/dashboard/revue"
 TARGET = 10
 MAX_SOURCES = 10
+# These labels describe only observed decisions from the existing batch planner.
+# They do not change qualification, quota or source policy.
+REVIEW_REASONS = {
+    "source_identity_conflict": "Identifiant de source incohérent",
+    "ambiguous_reference": "Référence de poste ambiguë — vérification manuelle",
+    "canonical_duplicate": "Doublon confirmé",
+    "qualification_review": "Adéquation au profil à vérifier",
+    "daily_capacity": "Capacité quotidienne restante atteinte",
+}
 
 
 def _utc_now():
@@ -85,6 +95,26 @@ def prepare_mvp_review(repository, source_inputs, *, documentary_version=3, cloc
     return MVPReview(batch, documentary_version, completed)
 
 
+def _review_reasons(review):
+    """Explain every omitted draft, with the counts from this exact lot."""
+    counts = Counter(item.plan.reason for item in review.batch.items if item.bundle is None)
+    if not counts:
+        return ""
+    # No raw offer content or reason supplied by the request is reflected.
+    rows = "".join(
+        f'<li>{escape(label)} : <strong>{counts[reason]}</strong></li>'
+        for reason, label in REVIEW_REASONS.items() if counts[reason]
+    )
+    unknown = sum(counts.values()) - sum(counts[reason] for reason in REVIEW_REASONS)
+    if unknown:
+        rows += f'<li>Motif non reconnu — vérification manuelle : <strong>{unknown}</strong></li>'
+    return (
+        '<section class="panel"><h2>Offres sans CV</h2>'
+        '<p class="hint">Les motifs ci-dessous expliquent les offres non retenues dans cette session.</p>'
+        f'<ul>{rows}</ul></section>'
+    )
+
+
 def render_review_page(review):
     """Operator-only page, with no external assets, scripts or form actions."""
     drafts = review.drafts
@@ -96,18 +126,24 @@ def render_review_page(review):
         text = "".join("<p>" + escape(line) + "</p>" for line in bundle.message.body.splitlines() if line)
         rows.append(f'<tr><td>{escape(offer.title)}<br><small>{escape(offer.employer)} · {escape(offer.location)}</small></td>'
                     f'<td><a href="{escape(offer.url, quote=True)}" rel="noreferrer noopener" target="_blank">Voir l’offre originale</a></td>'
-                    f'<td><a href="{PATH}/cv/{number}">Télécharger le CV PDF</a>'
+                    f'<td><a href="{PATH}/cv/{number}" download="cv-{number}.pdf">Télécharger le CV PDF</a>'
                     f'<details><summary>Message préparé</summary><p><strong>{escape(bundle.message.subject)}</strong></p>{text}</details></td>'
                     '<td>À relire — non envoyée</td></tr>')
     if not rows:
         rows.append('<tr><td colspan="4">Aucun brouillon admissible.</td></tr>')
     counts = review.batch.summary()
+    missing = TARGET - len(drafts)
+    reasons_html = _review_reasons(review)
+    advice = ("Consulter les motifs ci-dessous ou compléter les sources autorisées."
+              if reasons_html else "Le lot admis ne suffit pas ; compléter les sources autorisées.")
+    shortage = (f'<p>Il manque {missing} CV pour atteindre l’objectif de {TARGET}. {advice}</p>'
+                if missing else "")
     return f"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>CareerOps AI — Revue des candidatures</title>
 <style>{CSS}</style></head><body><header><div class="brand">CareerOps <strong>AI</strong></div>
 <div class="meta">Recette privée · simulation · lot en mémoire</div></header><main>
 <div class="intro"><div><h1>Mes candidatures à relire</h1><p class="hint">Profil documentaire V{review.documentary_version} · {escape(review.generated_at.isoformat())}</p></div></div>
-<section class="notice"><strong>{state}</strong> Aucun envoi ni réservation. Ceci est une revue, pas une preuve d’envoi.</section>
+<section class="notice"><strong>{state}</strong> Aucun envoi ni réservation. Ceci est une revue, pas une preuve d’envoi.{shortage}</section>
 <section class="grid"><div class="tile"><span>Offres analysées</span><div class="num">{counts["offers"]}</div></div>
 <div class="tile"><span>CV personnalisés</span><div class="num">{len(drafts)}/{TARGET}</div></div>
 <div class="tile"><span>Réservations créées</span><div class="num">0</div></div>
@@ -115,6 +151,7 @@ def render_review_page(review):
 <section class="panel"><h2>Offres et CV à vérifier</h2><div class="table-scroll"><table><thead><tr>
 <th scope="col">Poste</th><th scope="col">Source</th><th scope="col">Documents</th><th scope="col">État</th>
 </tr></thead><tbody>{"".join(rows)}</tbody></table></div></section>
+{reasons_html}
 <footer class="foot">Données de la session de revue, non synchronisées avec le dashboard de production. Les PDF téléchargés sont des documents privés.</footer>
 </main></body></html>"""
 
@@ -146,9 +183,16 @@ def build_mvp_review_server(repository_scope, source_inputs, dashboard_password,
         def log_message(self, *_):
             pass
 
-        def _reply(self, status, body, mime="text/plain; charset=utf-8", filename=None):
+        def _reply(self, status, body, *, html_response=False, pdf_response=False):
             self.send_response(status)
-            self.send_header("Content-Type", mime)
+            # All header values are server constants, never derived from self.path.
+            if pdf_response:
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Content-Disposition", "attachment")
+            elif html_response:
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+            else:
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Security-Policy", content_security_policy())
@@ -158,8 +202,6 @@ def build_mvp_review_server(repository_scope, source_inputs, dashboard_password,
             self.send_header("Connection", "close")
             if status == 401:
                 self.send_header("WWW-Authenticate", 'Basic realm="CareerOps review", charset="UTF-8"')
-            if filename:
-                self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(body)
@@ -177,10 +219,9 @@ def build_mvp_review_server(repository_scope, source_inputs, dashboard_password,
             if monotonic() >= expires:
                 return self._reply(410, b"Review session expired")
             if self.path == PATH:
-                return self._reply(200, html, "text/html; charset=utf-8")
+                return self._reply(200, html, html_response=True)
             if self.path in files:
-                number = self.path.rsplit("/", 1)[1]
-                return self._reply(200, files[self.path], "application/pdf", f"cv-{number}.pdf")
+                return self._reply(200, files[self.path], pdf_response=True)
             return self._reply(404, b"Not found")
 
         def _unsupported(self):
