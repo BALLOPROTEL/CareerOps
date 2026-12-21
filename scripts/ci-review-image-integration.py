@@ -20,6 +20,7 @@ from time import sleep
 from ci_review_n8n_fixture import image_prepare, qualify
 from ci_joint_bridge_fixture import BRIDGE_ROLE, load_bridge, start_bridge, status_peer, joint_scenarios, cross_role_denials
 from ci_joint_n8n_fixture import native_joint_scenarios, run_joint_fixture
+from ci_joint_load_fixture import qualify_load
 
 PROJECT = "careerops-j02-ci"
 DB_NET = "careerops-review-int-db"
@@ -488,6 +489,9 @@ def main():
                                    docker, require, case, root, APP_NET, topology.bridge_app,
                                    topology.review_app, {container, bridge_container}, bridge_ca,
                                    app_ca, bridge_token, token, n8n_id, snapshot, EXPECTED))
+        qualify_load(docker, require, controls, joint_status, fingerprint, LIMITS, APP_NET,
+                     topology, {container, bridge_container}, bridge_ca, app_ca, bridge_token,
+                     token, expected_image)
 
 
 if __name__ == "__main__":
