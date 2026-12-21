@@ -1,5 +1,7 @@
 # Roadmap J00–J10
 
+**Priorité produit (21/12/2026) : [MVP de revue 10 offres / 10 CV / zéro envoi](mvp-review.md).** Gel des développements hors de ce parcours, sauf correction bloquante ou sécurité. Les anciens critères J00–J10 restent applicables; une recette synthétique ne vaut pas réception utilisateur ni autorisation de bascule.
+
 | Lot | Livrable | Critère de sortie |
 |---|---|---|
 | J00 | Cadrage, architecture, règles et noyau d'états | PR revue, tests unitaires verts |
@@ -15,3 +17,4 @@
 | J10 | Recette, sécurité et migration | Pilote mesuré, sauvegarde restaurée, bascule autorisée, rollback |
 
 Priorité au chemin vertical J01–J05 ; ajouter les navigateurs ensuite. Pas d'envoi réel depuis la nouvelle plateforme avant validation. Maintenir l'automatisation ChatGPT existante pendant le développement. Éviter les architectures distribuées prématurées.
+
