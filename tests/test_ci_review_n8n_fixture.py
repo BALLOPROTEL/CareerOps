@@ -1,8 +1,11 @@
 """Pure tests of CI fixture construction and proof acceptance; no Docker."""
 from types import SimpleNamespace
 import unittest
+import json
+import shutil
+import subprocess
 from unittest.mock import patch
-from scripts.ci_review_n8n_fixture import (HOST, MARKERS, CREDENTIAL_ID, PIN, acquire_pinned, owner_bootstrap_hash, pull_category, workflow, verify_execution)
+from scripts.ci_review_n8n_fixture import (HOST, MARKERS, CREDENTIAL_ID, PIN, INACTIVE_EXPORT_JS, acquire_pinned, owner_bootstrap_hash, pull_category, workflow, verify_execution)
 
 
 def require(ok, label):
@@ -25,7 +28,9 @@ class ReviewN8nFixtureTests(unittest.TestCase):
         self.assertEqual(pauses, [15])
 
     def test_pinned_pull_refuses_invalid_digest_or_auth(self):
-        for error in ("manifest unknown", "unauthorized", "digest mismatch", "x509 certificate error"):
+        for error in ("manifest unknown", "unauthorized", "digest mismatch", "x509 certificate error",
+                      "503 Service Unavailable: x509 certificate error", "timeout: unauthorized",
+                      "429 too many requests: manifest unknown"):
             with self.subTest(error=error):
                 calls = []
                 def docker(label, *args, **kwargs):
@@ -68,6 +73,26 @@ class ReviewN8nFixtureTests(unittest.TestCase):
         self.assertIn("statusCode === 409", exact)
         self.assertIn('body.error === "review_blocked"', exact)
         self.assertIn("Object.keys($json.body).length === 1", exact)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js required for export predicate")
+    def test_inactive_export_rejects_contradictory_and_missing_state(self):
+        cases = [
+            ({"active": False}, True),
+            ({"activeVersionId": None}, True),
+            ({"active": False, "activeVersionId": None}, True),
+            ({"active": True, "activeVersionId": None}, False),
+            ({"active": False, "activeVersionId": "published"}, False),
+            ({"active": False, "activeVersionId": ""}, False),
+            ({"active": None, "activeVersionId": None}, False),
+            ({}, False),
+        ]
+        for value, expected in cases:
+            with self.subTest(value=value):
+                code = INACTIVE_EXPORT_JS + "\nconsole.log(inactiveExport(" + json.dumps(value) + "));"
+                result = subprocess.run(["node", "-e", code], check=True, capture_output=True,
+                                        text=True, timeout=10)
+                self.assertEqual(result.stdout.strip(), str(expected).lower())
+
 
     def test_unexpected_host(self):
         with self.assertRaises(ValueError):

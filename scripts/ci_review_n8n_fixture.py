@@ -98,13 +98,20 @@ CREDENTIAL_NAME = "Synthetic review CI"
 HOST = "careerops-review.internal"
 PIN = "docker.n8n.io/n8nio/n8n:3.7.1@sha256:79fc8a8535736dcfec4435737a6ff263282f2ebae19cd9cf53505fff2dd439f6"
 
-VERIFY_JS = r'''const fs=require("node:fs"), p="/home/node/.n8n/";
+INACTIVE_EXPORT_JS = r'''function inactiveExport(wf){
+ if(wf.active!==undefined&&wf.active!==false)return false;
+ if(wf.activeVersionId!==undefined&&wf.activeVersionId!==null)return false;
+ return wf.active===false||wf.activeVersionId===null;
+}
+'''
+
+VERIFY_JS = INACTIVE_EXPORT_JS + r'''const fs=require("node:fs"), p="/home/node/.n8n/";
 const input=JSON.parse(fs.readFileSync(p+"input.json","utf8"));
 const raw=fs.readFileSync(p+"encrypted.json","utf8"), exp=JSON.parse(raw);
 const val=input[0].data.value;
 if(!Array.isArray(exp)||exp.length!==1||exp[0].id!=="careeropsReviewCI"||exp[0].type!=="httpHeaderAuth"||typeof exp[0].data!=="string"||!exp[0].data.length||raw.includes(val)||raw.includes(val.slice(7)))process.exit(94);
 const workflowRaw=fs.readFileSync(p+"workflow-export.json","utf8"),wf=JSON.parse(workflowRaw);
-if(!Array.isArray(wf)||wf.length!==1||wf[0].id!==process.argv[1]||(wf[0].active!==false && wf[0].activeVersionId!==null)||wf[0].activeVersionId||workflowRaw.includes(val)||workflowRaw.includes(val.slice(7)))process.exit(94);
+if(!Array.isArray(wf)||wf.length!==1||wf[0].id!==process.argv[1]||!inactiveExport(wf[0])||workflowRaw.includes(val)||workflowRaw.includes(val.slice(7)))process.exit(94);
 const req=wf[0].nodes.filter(x=>x.type==="n8n-nodes-base.httpRequest");
 const allowed=new Set(["n8n-nodes-base.manualTrigger","n8n-nodes-base.httpRequest","n8n-nodes-base.if","n8n-nodes-base.set","n8n-nodes-base.stopAndError"]);
 const fixture=JSON.parse(fs.readFileSync("/fixtures/workflow.json","utf8"));
@@ -172,13 +179,14 @@ TLS_ERRORS = {"wronghost": r"ERR_TLS_CERT_ALTNAME_INVALID|hostname[^\n]{0,80}(?:
 def pull_category(result):
     """Classify registry failure without emitting remote or process output."""
     message = (result.stdout + result.stderr).lower()
+    # A mixed error must never make an integrity/auth/manifest refusal retryable.
     patterns = (
+        ("integrity", r"digest mismatch|verification failed|checksum|certificate|x509"),
+        ("authentication", r"unauthorized|authentication required|denied|\b401\b|\b403\b"),
+        ("manifest", r"manifest unknown|manifest not found|no matching manifest|not found|\b404\b"),
         ("rate-limit", r"toomanyrequests|too many requests|rate.limit|\b429\b"),
         ("temporary-registry", r"\b50[0234]\b|service unavailable|bad gateway|unexpected eof|internal server error"),
         ("network", r"timeout|timed out|connection reset|connection refused|temporary failure|no such host|network is unreachable"),
-        ("authentication", r"unauthorized|authentication required|denied|\b401\b|\b403\b"),
-        ("manifest", r"manifest unknown|manifest not found|no matching manifest|not found|\b404\b"),
-        ("integrity", r"digest mismatch|verification failed|checksum|certificate|x509"),
     )
     return next((name for name, pattern in patterns if re.search(pattern, message)), "unclassified")
 
