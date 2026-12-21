@@ -65,6 +65,9 @@ interne. Une destination arbitraire est refusée avant connexion.
 La requête annonçant un corps non nul exige HTTP 400 exact, sans que le
 serveur lise le corps. Une seconde sonde envoie effectivement un octet avec
 TLS préalablement vérifié ; seule la même réponse 400 ou une fermeture
-immédiate après envoi complet est admise pour ce cas particulier. Toutes
+immédiate après envoi complet est admise pour ce cas particulier. Si les
+en-têtes arrivent avant la fermeture, le statut 400, le type JSON,
+Cache-Control et la longueur exacte sont exigés ; les octets de réponse
+partiels doivent correspondre au préfixe du JSON de refus. Toutes
 les autres sondes exigent leur réponse exacte (ou leur erreur de certificat
 attendue), avec marqueurs indépendants par cas.
