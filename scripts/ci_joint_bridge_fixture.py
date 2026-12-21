@@ -57,48 +57,7 @@ def load_bridge(docker, run, require, revision):
     return image_id
 
 
-STATUS_PROBE = r'''import http.client,json,os,ssl,sys
-from pathlib import Path
-sys.path.insert(0,"/opt/careerops")
-from careerops.n8n_status_bridge_service import no_default_route
-def require(ok):
-    if not ok: raise ValueError("Invalid status proof")
-def main():
-    ipv6=Path("/proc/net/ipv6_route")
-    require(os.geteuid()==10001 and os.getegid()==10001 and os.statvfs("/").f_flag & os.ST_RDONLY)
-    flags=dict(line.split(":",1) for line in Path("/proc/self/status").read_text().splitlines() if ":" in line)
-    require(flags.get("NoNewPrivs","").strip()=="1" and int(flags["CapEff"].strip(),16)==0)
-    require(no_default_route(Path("/proc/net/route").read_text(),ipv6.read_text() if ipv6.is_file() else ""))
-    request=json.load(sys.stdin)
-    require(set(request)=={"token","status","body"})
-    context=ssl.create_default_context(cafile="/fixture/ca.crt")
-    c=http.client.HTTPSConnection("careerops-n8n-bridge.internal",8443,context=context,timeout=10)
-    try:
-        try: c.connect()
-        except ssl.SSLCertVerificationError:
-            require(request["status"] is None)
-            return
-        require(request["status"] is not None)
-        c.request("GET","/v1/simulation-status",headers={"Authorization":"Bearer "+request["token"]})
-        r=c.getresponse()
-        require(r.status==request["status"] and r.getheader("Cache-Control")=="no-store" and
-                r.getheader("Content-Type")=="application/json" and r.getheader("Transfer-Encoding") is None)
-        raw=r.read(4097)
-        require(len(raw)<=4096 and r.getheader("Content-Length")==str(len(raw)))
-        def unique(pairs):
-            value={}
-            for k,v in pairs:
-                require(k not in value)
-                value[k]=v
-            return value
-        require(json.dumps(json.loads(raw,object_pairs_hook=unique),sort_keys=True)==json.dumps(request["body"],sort_keys=True))
-    finally: c.close()
-try:
-    main()
-    print("PASS_STATUS_PEER")
-except Exception:
-    sys.exit(1)
-'''
+STATUS_PROBE = Path("scripts/ci-joint-status-probe.py")
 
 
 def status_peer(docker, require, limits, app_network, topology, ca, token, status, body):
@@ -106,50 +65,20 @@ def status_peer(docker, require, limits, app_network, topology, ca, token, statu
                     "--add-host", f"{BRIDGE_HOST}:{topology.bridge_app}",
                     "--mount", f"type=bind,source={ca},target=/fixture/ca.crt,readonly",
                     "--entrypoint", "/usr/bin/python3", "-i", BRIDGE_IMAGE, "-I", "-B", "-c",
-                    STATUS_PROBE, data=json.dumps(dict(token=token, status=status, body=body)), check=False)
+                    STATUS_PROBE.read_text(), data=json.dumps(dict(token=token, status=status, body=body)), check=False)
     require(result.returncode == 0 and result.stdout.splitlines() == ["PASS_STATUS_PEER"],
             "Joint status response mismatch")
 
 
 
-CROSS_ROLE_PROBE = r'''import json,sys
-from pathlib import Path
-import psycopg2
-sys.path.insert(0,"/opt/careerops")
-from careerops.dashboard_service import DB_HOST
-from careerops.n8n_status_bridge import BRIDGE_ROLE
-def main():
-    if sys.argv[1]=="fromreview":
-        directory=Path("/run/careerops-review/runtime")
-        role=BRIDGE_ROLE
-    elif sys.argv[1]=="frombridge":
-        directory=Path("/run/careerops-bridge")
-        role="careerops_review_reader"
-    else: raise ValueError("Invalid fixture")
-    cfg=json.loads((directory/"network.json").read_text())
-    try:
-        conn=psycopg2.connect(host=DB_HOST,hostaddr=cfg["database"],port=5432,dbname="careerops",
-                              user=role,password=sys.stdin.read(),sslmode="verify-full",
-                              sslrootcert=str(directory/"postgres-ca.pem"),connect_timeout=5,gssencmode="disable")
-    except psycopg2.OperationalError as exc:
-        if "pg_hba.conf rejects connection" not in str(exc):
-            raise ValueError("Expected HBA denial")
-    else:
-        conn.close()
-        raise ValueError("Unexpected cross-source connection")
-try:
-    main()
-    print("PASS_CROSS_ROLE_HBA")
-except Exception:
-    sys.exit(1)
-'''
+CROSS_ROLE_PROBE = Path("scripts/ci-joint-cross-role-probe.py")
 
 
 def cross_role_denials(docker, require, review_container, bridge_container, review_password, bridge_password):
     for container, mode, password in ((review_container, "fromreview", bridge_password),
                                       (bridge_container, "frombridge", review_password)):
         result = docker("joint cross-source ACL", "exec", "-i", container, "/usr/bin/python3", "-I", "-B",
-                        "-c", CROSS_ROLE_PROBE, mode, data=password, check=False)
+                        "-c", CROSS_ROLE_PROBE.read_text(), mode, data=password, check=False)
         require(result.returncode == 0 and result.stdout.splitlines() == ["PASS_CROSS_ROLE_HBA"],
                 "Joint cross-source HBA denial not proven")
     print("PASS: both correct SQL credentials rejected from the other service source", flush=True)

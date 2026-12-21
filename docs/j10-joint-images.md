@@ -52,3 +52,7 @@ WF01 non publié, zéro envoi, automation ChatGPT conservée. Revue
 spécialisée Codex Security indisponible, couverture Sonar non
 instrumentée, persistance, charge, provenance, stockage privé,
 restauration du transport et déploiement opérateur restent réservés.
+
+## Première analyse Sonar
+
+Le head initial `f209c8c52bf23f3bfe4d966035f3dd39d49bcb07` a reçu une alerte « Credentials should not be hard-coded » sur la chaîne Python contenant la sonde SQL (Security Rating C, gate échoué). Aucun secret réel ni littéral de mot de passe n'y figurait, mais les sondes sont extraites en fichiers Python analysables, avec validation runtime et réseau avant le refus HBA, contrôle de format du secret éphémère reçu uniquement par stdin. Aucun masquage ni acceptation de l'alerte. Nouvelle qualification complète obligatoire.

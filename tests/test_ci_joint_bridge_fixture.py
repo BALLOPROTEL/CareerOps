@@ -80,8 +80,8 @@ class JointBridgeFixtureTests(unittest.TestCase):
                                require, "review", "bridge", "review-secret", "bridge-secret")
 
     def test_embedded_probes_compile(self):
-        compile(STATUS_PROBE, "status-test", "exec")
-        compile(CROSS_ROLE_PROBE, "hba-test", "exec")
+        compile(STATUS_PROBE.read_text(), "status-test", "exec")
+        compile(CROSS_ROLE_PROBE.read_text(), "hba-test", "exec")
 
 
 if __name__ == "__main__":
