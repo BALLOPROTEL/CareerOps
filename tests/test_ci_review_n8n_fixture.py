@@ -1,7 +1,7 @@
 """Pure tests of CI fixture construction and proof acceptance; no Docker."""
 from types import SimpleNamespace
 import unittest
-from scripts.ci_review_n8n_fixture import (HOST, MARKERS, CREDENTIAL_ID, workflow, verify_execution)
+from scripts.ci_review_n8n_fixture import (HOST, MARKERS, CREDENTIAL_ID, PIN, acquire_pinned, pull_category, workflow, verify_execution)
 
 
 def require(ok, label):
@@ -10,6 +10,41 @@ def require(ok, label):
 
 
 class ReviewN8nFixtureTests(unittest.TestCase):
+    def test_pinned_pull_retries_same_digest(self):
+        outcomes = iter([SimpleNamespace(stdout="", stderr="503 Service Unavailable", returncode=1),
+                         SimpleNamespace(stdout="", stderr="", returncode=0),
+                         SimpleNamespace(stdout="sha256:" + "a" * 64, stderr="", returncode=0)])
+        calls, pauses = [], []
+        def docker(label, *args, **kwargs):
+            calls.append(args)
+            return next(outcomes)
+        self.assertEqual(acquire_pinned(docker, require, pause=pauses.append), "sha256:" + "a" * 64)
+        self.assertEqual(calls[:2], [("pull", PIN), ("pull", PIN)])
+        self.assertEqual(calls[-1][-1], PIN)
+        self.assertEqual(pauses, [15])
+
+    def test_pinned_pull_refuses_invalid_digest_or_auth(self):
+        for error in ("manifest unknown", "unauthorized", "digest mismatch", "x509 certificate error"):
+            with self.subTest(error=error):
+                calls = []
+                def docker(label, *args, **kwargs):
+                    calls.append(args)
+                    return SimpleNamespace(stdout="", stderr=error, returncode=1)
+                with self.assertRaises(ValueError):
+                    acquire_pinned(docker, require, pause=lambda _: self.fail("Unexpected retry"))
+                self.assertEqual(calls, [("pull", PIN)])
+        self.assertEqual(pull_category(SimpleNamespace(stdout="", stderr="toomanyrequests", returncode=1)), "rate-limit")
+
+    def test_pinned_pull_is_bounded(self):
+        calls, pauses = [], []
+        def docker(label, *args, **kwargs):
+            calls.append(args)
+            return SimpleNamespace(stdout="", stderr="connection reset", returncode=1)
+        with self.assertRaises(ValueError):
+            acquire_pinned(docker, require, pause=pauses.append)
+        self.assertEqual(calls, [("pull", PIN)] * 3)
+        self.assertEqual(pauses, [15, 45])
+
     def test_inactive_manual_workflow(self):
         fixture = workflow("stopped", 409, {"error": "review_blocked"}, HOST)
         self.assertIs(fixture["active"], False)
