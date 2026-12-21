@@ -43,8 +43,17 @@ docker image save --output "$out/image.tar" "$image"
 )
 # Same severity gate as the existing image scanner; archive-only, no Docker socket.
 docker pull --platform linux/amd64 "$scanner"
+scanner_id=$(docker image inspect --format '{{.Id}}' "$scanner")
+[[ "$scanner_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+# Retain the actual scanner identity and version with the report. No
+# rescan can substitute for the original report against these exact bytes.
+printf '%s\n' "$scanner" > "$out/scanner.digest"
+printf '%s\n' "$scanner_id" > "$out/scanner.id"
+docker run --rm --pull never --network none "$scanner" --version > "$out/scanner.version"
+[[ -s "$out/scanner.version" ]]
+scan_started=$(date -u +%FT%TZ)
 rc=0
-docker run --rm --mount "type=bind,source=$out,target=/scan,readonly" "$scanner" image \
+docker run --rm --pull never --mount "type=bind,source=$out,target=/scan,readonly" "$scanner" image \
   --input /scan/image.tar --scanners vuln --severity HIGH,CRITICAL --list-all-pkgs \
   --format json --exit-code 1 --no-progress > "$root/scan.json" || rc=$?
 python3 - "$root/scan.json" <<'PY'
@@ -57,8 +66,20 @@ assert {"python3","py3-psycopg2"} <= names, "Scanner OS coverage incomplete"
 assert not any(v.get("Severity") in {"HIGH","CRITICAL"} for r in report.get("Results",[]) for v in (r.get("Vulnerabilities") or []))
 PY
 [[ "$rc" = 0 ]]
+[[ "$(docker image inspect --format '{{.Id}}' "$scanner")" = "$scanner_id" ]]
+# Only a validated report is retained. The artifact upload step runs only
+# on success, after the smoke and all evidence hashes have been checked.
+install -m 600 "$root/scan.json" "$out/scan.json"
+printf 'started_utc=%s\ncompleted_utc=%s\nscanner=%s\nscanner_id=%s\nimage_id=%s\nsource_revision=%s\narguments=image --input /scan/image.tar --scanners vuln --severity HIGH,CRITICAL --list-all-pkgs --format json --exit-code 1 --no-progress\nexit_code=0\n' \
+  "$scan_started" "$(date -u +%FT%TZ)" "$scanner" "$scanner_id" "$image_id" "$GITHUB_SHA" > "$out/scan-metadata.txt"
+(
+ cd "$out"
+ sha256sum -c image.tar.sha256
+ sha256sum image.tar image.tar.sha256 image.id base.digest source.revision source.sha256 apk-inventory.txt \
+   scanner.digest scanner.id scanner.version scan.json scan-metadata.txt > qualification.sha256
+)
 echo "PASS: exact bridge candidate image, Alpine package scan, no HIGH/CRITICAL"
 bash scripts/ci-status-bridge-smoke.sh "$image"
 [[ "$(docker image inspect --format '{{.Id}}' "$image")" = "$image_id" ]]
-(cd "$out" && sha256sum -c image.tar.sha256)
-echo "PASS: scanned and smoke-tested image $image_id; candidate only, not deployed"
+(cd "$out" && sha256sum -c qualification.sha256)
+echo "PASS: scanned and smoke-tested bridge image $image_id; candidate only, not deployed"

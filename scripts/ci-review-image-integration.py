@@ -18,6 +18,7 @@ from tempfile import TemporaryDirectory
 from time import sleep
 
 from ci_review_n8n_fixture import image_prepare, qualify
+from ci_joint_bridge_fixture import BRIDGE_ROLE, load_bridge, start_bridge, status_peer, joint_scenarios, cross_role_denials
 
 PROJECT = "careerops-j02-ci"
 DB_NET = "careerops-review-int-db"
@@ -82,8 +83,9 @@ def q(value):
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def controls(stop):
-    sql("synthetic controls", f"SELECT careerops.set_controls('{TENANT}',{str(stop).lower()},1);")
+def controls(stop, limit=1):
+    require(type(stop) is bool and type(limit) is int and limit in (1, 2), "Invalid fixture controls")
+    sql("synthetic controls", f"SELECT careerops.set_controls('{TENANT}',{str(stop).lower()},{limit});")
 
 
 def fingerprint():
@@ -108,6 +110,7 @@ def seed():
     provision("provision-n8n-status-reader.sql", "status_tenant")
     provision("provision-review-reader.sql", "review_tenant")
     require(sql("review disabled", f"SELECT count(*) FROM pg_authid WHERE rolname='{ROLE}' AND NOT rolcanlogin AND rolpassword IS NULL;") == "1", "NOLOGIN")
+    require(sql("bridge disabled", f"SELECT count(*) FROM pg_authid WHERE rolname='{BRIDGE_ROLE}' AND NOT rolcanlogin AND rolpassword IS NULL;") == "1", "Bridge NOLOGIN")
 
 
 def certificate(root, name, hostname):
@@ -133,7 +136,7 @@ def certificate(root, name, hostname):
     return ca, cert, key
 
 
-def postgres_tls(cert, key, password, topology):
+def postgres_tls(cert, key, password, bridge_password, topology):
     # The TLS key is never copied into a publicly writable directory.
     data_dir = Path(sql("verify database data directory", "SHOW data_directory;"))
     require(data_dir == Path("/var/lib/postgresql/data"), "Unexpected synthetic PGDATA")
@@ -159,13 +162,19 @@ def postgres_tls(cert, key, password, topology):
     else:
         raise FixtureFailure("TLS not ready before HBA")
     rules = (f"local all {ROLE} reject\nlocal replication {ROLE} reject\n"
+             f"local all {BRIDGE_ROLE} reject\nlocal replication {BRIDGE_ROLE} reject\n"
              f"hostssl careerops {ROLE} {topology.review_db}/32 scram-sha-256\n"
+             f"hostssl careerops {BRIDGE_ROLE} {topology.bridge_db}/32 scram-sha-256\n"
              f"host replication all {topology.db_subnet} reject\n"
              f"host all all {topology.db_subnet} reject\n"
              f"host replication {ROLE} 0.0.0.0/0 reject\n"
              f"host replication {ROLE} ::/0 reject\n"
              f"host all {ROLE} 0.0.0.0/0 reject\n"
-             f"host all {ROLE} ::/0 reject\n")
+             f"host all {ROLE} ::/0 reject\n"
+             f"host replication {BRIDGE_ROLE} 0.0.0.0/0 reject\n"
+             f"host replication {BRIDGE_ROLE} ::/0 reject\n"
+             f"host all {BRIDGE_ROLE} 0.0.0.0/0 reject\n"
+             f"host all {BRIDGE_ROLE} ::/0 reject\n")
     compose("prepend synthetic HBA", "exec", "-T", "-u", "postgres", "postgres", "sh", "-ec",
             'umask 077; { cat; cat "$PGDATA/pg_hba.conf"; } > "$PGDATA/pg_hba.conf.review-ci"; '
             'mv "$PGDATA/pg_hba.conf.review-ci" "$PGDATA/pg_hba.conf"', data=rules)
@@ -173,6 +182,10 @@ def postgres_tls(cert, key, password, topology):
     sql("reload HBA", "SELECT pg_reload_conf();")
     sql("enable synthetic LOGIN", f"BEGIN; SET LOCAL password_encryption='scram-sha-256'; ALTER ROLE {ROLE} LOGIN PASSWORD {q(password)}; COMMIT;")
     require(sql("SCRAM", f"SELECT count(*) FROM pg_authid WHERE rolname='{ROLE}' AND rolcanlogin AND rolpassword LIKE 'SCRAM-SHA-256%';") == "1", "SCRAM")
+    # Independent ephemeral user and source; no grant or runtime role change.
+    require(bridge_password != password, "Shared database credential")
+    sql("enable synthetic bridge LOGIN", f"BEGIN; SET LOCAL password_encryption='scram-sha-256'; ALTER ROLE {BRIDGE_ROLE} LOGIN PASSWORD {q(bridge_password)}; COMMIT;")
+    require(sql("bridge SCRAM", f"SELECT count(*) FROM pg_authid WHERE rolname='{BRIDGE_ROLE}' AND rolcanlogin AND rolpassword LIKE 'SCRAM-SHA-256%';") == "1", "Bridge SCRAM")
 
 
 def input_mounts(root, password, token, db_ca, review_cert, review_key, topology):
@@ -220,6 +233,8 @@ class Topology:
     pg: str
     review_db: str
     review_app: str
+    bridge_db: str
+    bridge_app: str
 
 
 def inspect_private_network(identifier, name):
@@ -260,7 +275,7 @@ def isolated_network(stack, name):
     require(inspect_private_network(identifier, name) == (subnet, gateway), "Unexpected explicit allocation")
     addresses = [addr for addr in (subnet[i] for i in range(2, 15))
                  if addr != gateway and addr != subnet.broadcast_address]
-    require(len(addresses) >= 2, "Insufficient fixture addresses")
+    require(len(addresses) >= 3, "Insufficient fixture addresses")
     return subnet, addresses
 
 
@@ -268,7 +283,8 @@ def create_topology(stack):
     db, db_addresses = isolated_network(stack, DB_NET)
     app, app_addresses = isolated_network(stack, APP_NET)
     require(not db.overlaps(app), "Overlapping networks")
-    return Topology(str(db), str(db_addresses[0]), str(db_addresses[-1]), str(app_addresses[-1]))
+    return Topology(str(db), str(db_addresses[0]), str(db_addresses[-1]), str(app_addresses[-1]),
+                    str(db_addresses[-2]), str(app_addresses[-2]))
 
 
 def probe(label, mode, *args, data=None):
@@ -351,6 +367,7 @@ def main():
     require(re.fullmatch(r"sha256:[a-f0-9]{64}", expected_image), "Image identity")
     docker("load exact archive", "image", "load", "--input", str(out / "image.tar"))
     require(docker("inspect exact image", "image", "inspect", "--format", "{{.Id}}", IMAGE).stdout.strip() == expected_image, "Image mismatch")
+    bridge_id = load_bridge(docker, run, require, revision)
     n8n_id = image_prepare(docker, require)
     with ExitStack() as stack:
         root = Path(stack.enter_context(TemporaryDirectory()))
@@ -365,12 +382,15 @@ def main():
         run("migrations 003/004", "bash", "scripts/apply-j04-j05.sh", PROJECT)
         seed()
         password, token = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        bridge_password, bridge_token = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        require(len({password, token, bridge_password, bridge_token}) == 4, "Shared synthetic credential")
         db_ca, db_cert, db_key = certificate(root, "postgres", DB_HOST)
         app_ca, app_cert, app_key = certificate(root, "review", REVIEW_HOST)
         # SQL identity is ephemeral; disable it again even before destroying the clone.
         stack.callback(sql, "neutralize synthetic role", f"ALTER ROLE {ROLE} NOLOGIN PASSWORD NULL;")
+        stack.callback(sql, "neutralize synthetic bridge role", f"ALTER ROLE {BRIDGE_ROLE} NOLOGIN PASSWORD NULL;")
         topology = create_topology(stack)
-        postgres_tls(db_cert, db_key, password, topology)
+        postgres_tls(db_cert, db_key, password, bridge_password, topology)
         pg = compose("postgres identity", "ps", "-q", "postgres").stdout.strip()
         require(re.fullmatch(r"[a-f0-9]{64}", pg), "Invalid postgres container")
         docker("attach synthetic postgres", "network", "connect", "--ip", topology.pg, DB_NET, pg)
@@ -445,6 +465,23 @@ def main():
                 and status["simulated_today"] == 1 and status["applications_sent"] == 0,
                 "Unexpected final status")
         print("PASS: synthetic stop restored, zero submissions", flush=True)
+        # Preserve all earlier one-peer native n8n proofs. Only now introduce
+        # the second exact image in the same disposable topology.
+        bridge_ca, bridge_container = start_bridge(docker, run, require, stack, root, topology, APP_NET, DB_NET,
+                                 LIMITS, certificate, db_ca, bridge_password, bridge_token,
+                                 bridge_id, container, pg)
+        before = fingerprint()
+        cross_role_denials(docker, require, container, bridge_container, password, bridge_password)
+        peer("joint-cross-ca", topology, bridge_ca, token, None, None)
+        require(fingerprint() == before, "Joint SQL or TLS denial mutated business rows")
+        def joint_status():
+            return json.loads(sql("joint fixture status", f"SELECT careerops.simulation_status('{TENANT}');"))
+
+        joint_scenarios(require, controls, joint_status, fingerprint,
+                        lambda ca, auth, code, body: status_peer(docker, require, LIMITS, APP_NET,
+                                                                topology, ca, auth, code, body),
+                        lambda auth, code, body: peer("joint", topology, app_ca, auth, code, body),
+                        bridge_token, token, bridge_ca, app_ca, EXPECTED)
 
 
 if __name__ == "__main__":
