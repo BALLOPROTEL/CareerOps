@@ -42,17 +42,33 @@ inactif, refus TLS, agrégat exact, aucune écriture métier ou soumission,
 stop restauré. Push J02 50772041320 / job 156676878574 : restauration
 chiffrée, ACL et NOLOGIN PASS.
 
-**Tranche candidate suivante (CI uniquement)** : cohabitation des deux
-images archivées exactes dans le même environnement disposable, avec
-identités PostgreSQL/SCRAM et HTTP indépendantes, HBA /32, refus
-croisés, CAs séparées, compteurs exacts et empreintes inchangées.
-Conservation du rapport Trivy et des empreintes de l'image de statut
-au même niveau que l'image de revue. Les deux credentials n8n dans un
-même workflow restent à qualifier ensuite ; aucune preuve de ce parcours
-complet n'est alléguée. Voir `docs/j10-joint-images.md`. Aucun changement
-du statut CV V3 approuvé, ni du pilote, ni de l'automatisation ChatGPT.
-Dernière preuve VPS fournie par l'opérateur ci-dessous ; aucun nouveau
-contrôle live.
+**#53 fusionnée et certifiée** : head qualifié
+`fedb31e8c291e533d92e6ce6b1a4e9d031814e21`, main
+`fd60b3000357a803d7e3591898ef5c11f232ef8a`. Six workflows PR PASS
+(180 tests), six workflows push PASS, Quality Gate Sonar PASS, 0 nouveau
+problème/accepté/hotspot, un fil résolu après correction, couverture
+Sonar 0,0 % non instrumentée. Revue code Codex exacte sans constat,
+revue spécialisée indisponible (réserve maintenue).
+Preuve pré-fusion : https://github.com/BALLOPROTEL/CareerOps/pull/53#issuecomment-7908400042.
+Push Review image 50775563347 / job 156688718865 : archives exactes
+review `sha256:b2b39f0c4b6605260a1edf79a04ad2766d14079d24d0b2277b7fe9b0325b89d7`
+et bridge `sha256:bc4d2de7bb70bac39da0c6ecc895d8dffffb2ae9c952a4e185c3b1649feec103`,
+scans/smoke, six n8n natifs distincts, deux refus HBA croisés avec bons
+secrets, cohabitation des deux services, jetons et CAs séparés, absence
+d'écriture métier ou soumission. Push J02 50775563180 / job
+156688719675 : restauration chiffrée, ACL et NOLOGIN PASS.
+Aucune activation VPS.
+
+**Tranche candidate suivante (CI uniquement)** : workflow n8n manuel
+inactif, deux credentials HTTP Header Auth natifs chiffrés, export
+vérifié, GET statut exact puis POST review conditionnel, huit scénarios
+(stop, autorisé, deux refus auth, deux bundles TLS incomplets, quota,
+stop restauré). Contrôles d'empreintes et absence de nouvelle réservation
+ou soumission. Dix nouveaux tests purs et dix-sept régressions PASS,
+validation réelle Docker et revue du head exact requises. Voir
+`docs/j10-joint-n8n.md`. Aucun changement du CV V3 approuvé, du pilote,
+ni de l'automatisation ChatGPT. Dernière preuve VPS fournie par
+l'opérateur ci-dessous ; aucun nouveau contrôle live.
 
 ## Dernière preuve opérateur — 20 décembre 2026
 

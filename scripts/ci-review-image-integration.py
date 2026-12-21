@@ -19,6 +19,7 @@ from time import sleep
 
 from ci_review_n8n_fixture import image_prepare, qualify
 from ci_joint_bridge_fixture import BRIDGE_ROLE, load_bridge, start_bridge, status_peer, joint_scenarios, cross_role_denials
+from ci_joint_n8n_fixture import native_joint_scenarios, run_joint_fixture
 
 PROJECT = "careerops-j02-ci"
 DB_NET = "careerops-review-int-db"
@@ -482,6 +483,11 @@ def main():
                                                                 topology, ca, auth, code, body),
                         lambda auth, code, body: peer("joint", topology, app_ca, auth, code, body),
                         bridge_token, token, bridge_ca, app_ca, EXPECTED)
+        native_joint_scenarios(require, controls, joint_status, fingerprint,
+                               lambda case, snapshot: run_joint_fixture(
+                                   docker, require, case, root, APP_NET, topology.bridge_app,
+                                   topology.review_app, {container, bridge_container}, bridge_ca,
+                                   app_ca, bridge_token, token, n8n_id, snapshot, EXPECTED))
 
 
 if __name__ == "__main__":
