@@ -3,13 +3,13 @@
 Baseline #54 fusionnée : `322c1f5fb552284f0844f936e3be18aa8cfb8ec9`.
 Six workflows PR PASS, 190 tests, huit exécutions natives conjointes
 avec deux credentials chiffrées, Sonar Quality Gate et revue de code
-Codex exacte sans constat. Certification push distincte en cours ;
-pas de fusion de cette tranche avant sa réussite.
+Codex exacte sans constat. Certification push #54 6/6 PASS : run 50811148414 / job 156809323434,
+J02 50811148214 / job 156809322262 (restauration chiffrée, ACL/NOLOGIN).
 
 ## Recette proposée
 
 Conserver tous les contrôles #51–#54. Après l'orchestration conjointe,
-seulement dans le clone CI disposeable, la limite synthétique est 2,
+seulement dans le clone CI jetable, la limite synthétique est 2,
 une réservation synthétique existe, mode simulation, zéro soumission,
 stop temporairement inactif. Le peer non-root et RO est lancé depuis
 l'identité exacte de l'archive de revue déjà scannée, sans pull, sans
@@ -29,7 +29,9 @@ fixes, aucun secret dans les arguments ou logs.
   au moins un 200 REVIEW_ONLY exact et un 429 review_busy exact, aucun
   autre code ni payload, reprise 200 après chaque vague. Pas de réussite
   par simple absence d'erreur, et pas de retry sur résultat HTTP inattendu.
-- Contrôler réponses (cache interdit, en-têtes, taille et JSON typés),
+- Contrôler réponses (cache interdit, en-têtes, corps borné lu jusqu'à EOF
+  après headers, longueur exacte et JSON typés ; surplus, troncature,
+  timeout et framing ambigu refusés),
   empreintes métier, état et inventaire réseau avant/après ; nettoyage du
   peer de test étiqueté, limite 1 et stop restaurés même en cas d'échec.
   Zéro nouvelle réservation ou soumission.
@@ -39,7 +41,15 @@ fixes, aucun secret dans les arguments ou logs.
 
 ## Validation et limites
 
-34 tests locaux ciblés PASS (27 de #54 + 7 nouveaux), compilation Python.
+Premier head #55 : six workflows PR PASS, 197 tests, Sonar Quality Gate
+PASS, run 50811832395 / job 156811655960 : quatre refus par service,
+1 réponse 200 / 3 réponses 429, maximum POST 45 ms dans le clone.
+Un P2 Codex a signalé que HTTPResponse.read() masque le surplus de corps
+après Content-Length. Le correctif lit directement le flux tamponné après
+les en-têtes, borné à longueur + 1, jusqu'à EOF si longueur exacte ;
+framing ambigu, surplus, troncature ou absence de fermeture échouent.
+37 tests locaux ciblés PASS (34 précédents + 3 régressions avec le vrai
+parseur HTTPResponse), compilation Python.
 Le test local TLS utilise les vraies bibliothèques de listener et de
 génération avec backend fictif et temporisation synthétique : refus du
 cinquième, indépendance, reprise et verrou 429 prouvés pour ce test

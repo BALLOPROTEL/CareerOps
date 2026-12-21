@@ -56,16 +56,20 @@ class Endpoint:
 
 def response(client, endpoint, credential):
     client.request(endpoint.method, endpoint.path, headers={"Authorization": "Bearer " + credential})
-    r = client.getresponse()
-    length = r.getheader("Content-Length")
-    check(r.getheader("Cache-Control") == "no-store" and r.getheader("Content-Type") == "application/json"
-          and r.getheader("Transfer-Encoding") is None and r.getheader("Connection") == "close"
-          and length is not None and re.fullmatch(r"[0-9]{1,4}", length))
-    size = int(length)
-    check(0 < size <= 1024)
-    raw = r.read(size + 1)
-    check(len(raw) == size)
-    return r.status, json.loads(raw)
+    with client.getresponse() as r:
+        length = r.getheader("Content-Length")
+        check(r.getheader("Cache-Control") == "no-store" and r.getheader("Content-Type") == "application/json"
+              and r.getheader("Transfer-Encoding") is None and r.getheader("Connection") == "close"
+              and length is not None and re.fullmatch(r"[0-9]{1,4}", length))
+        size = int(length)
+        check(0 < size <= 1024 and r.fp is not None)
+        # HTTPResponse.read() stops at Content-Length, hiding surplus bytes.
+        # Its buffered wire stream is positioned just after the headers.
+        # Because Connection: close is required, a blocking bounded read must
+        # reach EOF to return exactly size bytes. Extra data or timeout fails.
+        raw = r.fp.read(size + 1)
+        check(len(raw) == size)
+        return r.status, json.loads(raw)
 
 
 def exact(result, code, body):

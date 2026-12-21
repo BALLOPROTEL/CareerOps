@@ -3,6 +3,8 @@ from contextlib import contextmanager, ExitStack
 from pathlib import Path
 import secrets
 import json
+import http.client
+from io import BytesIO
 from types import SimpleNamespace
 import shutil
 import ssl
@@ -62,6 +64,65 @@ class LoadFixtureTest(unittest.TestCase):
             load.exact((200, {"value": True}), 200, {"value": 1})
         with self.assertRaises(ValueError):
             load.exact((200, {"error": "review_busy"}), 429, load.BUSY)
+
+    def _wire_response(self, payload, *, declared=None, extra_headers=b"", code=200):
+        # Exercise CPython's actual HTTPResponse parser, not a mock read().
+        size = len(payload) if declared is None else declared
+        wire = (f"HTTP/1.1 {code} Test\r\nContent-Length: {size}\r\n".encode("ascii")
+                + b"Cache-Control: no-store\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                + extra_headers + b"\r\n" + payload)
+        sock = Mock()
+        sock.makefile.return_value = BytesIO(wire)
+        parsed = http.client.HTTPResponse(sock)
+        parsed.begin()
+        client = Mock()
+        client.getresponse.return_value = parsed
+        return client, parsed
+
+    def test_wire_body_rejects_surplus_and_short_framing(self):
+        body = b'{"ok":true}'
+        endpoint = SimpleNamespace(method="GET", path="/v1/simulation-status")
+        # Reproduce the original defect: framed read ignores the trailing byte.
+        _, original = self._wire_response(body + b"x", declared=len(body))
+        with original:
+            self.assertEqual(original.read(len(body) + 1), body)
+        for payload in (body + b"x", body + b" ", body + b"\r\nHTTP/1.1 200 Test\r\n", body[:-1]):
+            with self.subTest(payload=payload):
+                client, parsed = self._wire_response(payload, declared=len(body))
+                with self.assertRaises(ValueError):
+                    load.response(client, endpoint, secrets.token_urlsafe(32))
+                self.assertTrue(parsed.isclosed())
+        client, parsed = self._wire_response(body)
+        self.assertEqual(load.response(client, endpoint, secrets.token_urlsafe(32)), (200, {"ok": True}))
+        self.assertTrue(parsed.isclosed())
+
+    def test_wire_body_requires_unambiguous_bounded_framing(self):
+        body = b'{"error":"review_busy"}'
+        endpoint = SimpleNamespace(method="POST", path="/v1/review-batch")
+        for extra in (b"Content-Length: 23\r\n", b"Transfer-Encoding: chunked\r\n",
+                      b"Connection: keep-alive\r\n"):
+            with self.subTest(extra=extra):
+                client, parsed = self._wire_response(body, extra_headers=extra, code=429)
+                with self.assertRaises(ValueError):
+                    load.response(client, endpoint, secrets.token_urlsafe(32))
+                self.assertTrue(parsed.isclosed())
+        for size in (0, 1025):
+            client, parsed = self._wire_response(body, declared=size, code=429)
+            with self.assertRaises(ValueError):
+                load.response(client, endpoint, secrets.token_urlsafe(32))
+            self.assertTrue(parsed.isclosed())
+        client, parsed = self._wire_response(body, code=429)
+        self.assertEqual(load.response(client, endpoint, secrets.token_urlsafe(32)), (429, load.BUSY))
+        self.assertTrue(parsed.isclosed())
+
+    def test_wire_body_requires_eof_and_propagates_timeout(self):
+        body = b'{"ok":true}'
+        client, parsed = self._wire_response(body)
+        endpoint = SimpleNamespace(method="GET", path="/v1/simulation-status")
+        with patch.object(parsed.fp, "read", side_effect=TimeoutError):
+            with self.assertRaises(TimeoutError):
+                load.response(client, endpoint, secrets.token_urlsafe(32))
+        self.assertTrue(parsed.isclosed())
 
     def _runner_fixture(self, *, changed=False, wrong_proof=False):
         state, calls = {}, []
