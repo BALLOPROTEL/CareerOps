@@ -7,6 +7,7 @@ import json
 import re
 import secrets
 from pathlib import Path
+from time import sleep
 from uuid import NAMESPACE_URL, uuid5
 
 
@@ -169,13 +170,43 @@ TLS_ERRORS = {"wronghost": r"ERR_TLS_CERT_ALTNAME_INVALID|hostname[^\n]{0,80}(?:
               "untrusted": r"UNABLE_TO_VERIFY_LEAF_SIGNATURE|SELF_SIGNED_CERT_IN_CHAIN|DEPTH_ZERO_SELF_SIGNED_CERT|UNABLE_TO_GET_ISSUER_CERT_LOCALLY|unable to verify (?:the first|leaf) certificate|self.signed certificate|unable to get local issuer certificate"}
 
 
+def pull_category(result):
+    """Classify registry failure without emitting remote or process output."""
+    message = (result.stdout + result.stderr).lower()
+    patterns = (
+        ("rate-limit", r"toomanyrequests|too many requests|rate.limit|\b429\b"),
+        ("temporary-registry", r"\b50[0234]\b|service unavailable|bad gateway|unexpected eof|internal server error"),
+        ("network", r"timeout|timed out|connection reset|connection refused|temporary failure|no such host|network is unreachable"),
+        ("authentication", r"unauthorized|authentication required|denied|\b401\b|\b403\b"),
+        ("manifest", r"manifest unknown|manifest not found|no matching manifest|not found|\b404\b"),
+        ("integrity", r"digest mismatch|verification failed|checksum|certificate|x509"),
+    )
+    return next((name for name, pattern in patterns if re.search(pattern, message)), "unclassified")
+
+
+def acquire_pinned(docker, require, pause=sleep):
+    # Never substitute a registry/tag/digest. Three bounded attempts, with
+    # no retry for authentication, manifest or cryptographic failures.
+    for attempt in range(3):
+        result = docker("pull pinned n8n before isolated execution", "pull", PIN, timeout=180, check=False)
+        if result.returncode == 0:
+            break
+        category = pull_category(result)
+        print(f"Pinned n8n pull attempt {attempt + 1}: {category}, exit {result.returncode}", flush=True)
+        require(category not in {"authentication", "manifest", "integrity"} and attempt < 2,
+                "Pinned n8n acquisition failed: " + category)
+        pause((15, 45)[attempt])
+    identity = docker("inspect pinned n8n", "image", "inspect", "--format", "{{.Id}}", PIN).stdout.strip()
+    require(re.fullmatch(r"sha256:[a-f0-9]{64}", identity), "Invalid pinned n8n identity")
+    return identity
+
+
 def image_prepare(docker, require):
     # Match the repo pin, not a mutable tag or an unrelated installed image.
     pins = [line.strip().split()[1] for line in Path("compose.yaml").read_text().splitlines()
             if line.strip().startswith("image: docker.n8n.io/n8nio/n8n:")]
     require(pins == [PIN], "Unexpected n8n image pin")
-    docker("pull pinned n8n before isolated execution", "pull", PIN, timeout=300)
-    return docker("inspect pinned n8n", "image", "inspect", "--format", "{{.Id}}", PIN).stdout.strip()
+    return acquire_pinned(docker, require)
 
 
 def qualify(docker, require, case, root, app_network, review_ip, ca, token, status, expected, image_id):
