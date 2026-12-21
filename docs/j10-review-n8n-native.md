@@ -1,0 +1,44 @@
+# J10 — n8n natif et image de revue exacte : recette CI proposée
+
+Baseline : #51 fusionnée, main `eb8fa8950d084da2c86db361a9b390dd82b848d0`.
+La recette de #51 conserve les dix sondes HTTPS Python, l'image archivée
+exacte scannée, PostgreSQL synthétique TLS et les empreintes des données.
+Cette tranche ajoute un **client n8n réel** de cette même image de revue,
+avec credential HTTP Header Auth chiffrée par n8n et workflow manuel non
+publié. Elle ne modifie aucun module de production, workflow VPS ou rôle SQL.
+
+## Critères proposés
+
+- Utiliser exclusivement le digest n8n épinglé par Compose, avec identité
+  d'image vérifiée, préchargé avant exécution isolée. Aucun port publié,
+  un seul réseau app interne, pas de route par défaut IPv4/IPv6, utilisateur
+  1000, rootfs RO, caps nulles, no-new-privileges, données SQLite en tmpfs.
+- Démarrer chaque n8n neuf sur loopback sans workflow ni credential ; attendre
+  readiness et arrêter avant réception du secret synthétique par stdin.
+  Importer via CLI native, vérifier l'export chiffré sans secret clair et
+  le workflow inactif, supprimer les fichiers d'import/export avant exécution.
+  Aucun jeton inline, pas de noeud Code, webhook ou déclencheur planifié.
+- POST HTTPS sans corps vers l'image de revue #51 ; test du statut et
+  de l'intégralité du JSON dans le workflow, sans tolérance sur les compteurs.
+  Six cas indépendants : stop 409, jeton incorrect 401, nom TLS incorrect,
+  CA absente, résultat REVIEW_ONLY exact 200, quota épuisé 409.
+  Les deux cas TLS doivent échouer avec un diagnostic certificat spécifique,
+  pas une erreur d'import, une absence de réseau ou un timeout.
+- Après chaque cas, mêmes empreintes des lignes métier et disparition du
+  conteneur et de son endpoint. Les seuls changements du quota/stop sont
+  ceux de préparation du clone déjà vérifiés en #51. Stop restauré, zéro
+  envoi. Aucun résultat brut n8n, SQL ou secret dans le journal ; seuls
+  marqueurs de qualification et catégories bornées.
+
+## Limites
+
+Recette directe du client n8n vers le runtime de revue réel, distincte du
+parcours complet des deux services conteneurisés (pont de statut puis revue).
+La CI J02 existante qualifie déjà le workflow à deux endpoints via harnais
+Python ; cette nouvelle preuve ne certifie pas l'orchestration conjointe
+avec deux images exactes ni deux credentials sur le VPS. Persistance du
+workflow métier, restauration transport, provenance réelle des offres,
+charge, stockage des livrables et déploiement opérateur restent à qualifier.
+L'automatisation ChatGPT existante reste inchangée. Aucun connecteur externe
+ou envoi n'est autorisé, même en cas de CI verte. Cette page énonce les
+critères de recette et ne constitue pas un résultat de test.
