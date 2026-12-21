@@ -6,6 +6,7 @@ configuration, no execution outside the disposable exact-image harness.
 import json
 import re
 import secrets
+import subprocess
 from pathlib import Path
 from time import sleep
 from uuid import NAMESPACE_URL, uuid5
@@ -154,8 +155,6 @@ ENV = {"N8N_LISTEN_ADDRESS": "127.0.0.1", "N8N_HOST": "localhost", "N8N_PORT": "
        "N8N_RUNNERS_BROKER_LISTEN_ADDRESS": "127.0.0.1", "N8N_INSTANCE_OWNER_MANAGED_BY_ENV": "true",
        "N8N_INSTANCE_OWNER_EMAIL": "rehearsal@example.invalid", "N8N_INSTANCE_OWNER_FIRST_NAME": "Rehearsal",
        "N8N_INSTANCE_OWNER_LAST_NAME": "Temporary",
-       # Public fixture hash, only used for loopback bootstrap with no credentials or workflows.
-       "N8N_INSTANCE_OWNER_PASSWORD_HASH": "$2b$12$zHsQNmSC6YCN1WMbQ.Dnre.hrmOPk1MAA3BQ/F9o9YzBYoEunV2cm",
        "N8N_DIAGNOSTICS_ENABLED": "false", "N8N_VERSION_NOTIFICATIONS_ENABLED": "false",
        "N8N_TEMPLATES_ENABLED": "false", "N8N_COMMUNITY_PACKAGES_ENABLED": "false",
        "N8N_BLOCK_ENV_ACCESS_IN_NODE": "true", "N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES": "true",
@@ -209,6 +208,20 @@ def image_prepare(docker, require):
     return acquire_pinned(docker, require)
 
 
+def owner_bootstrap_hash(require):
+    """Use distro bcrypt to generate a one-use hash; plaintext never leaves its process."""
+    code = "import bcrypt, secrets; print(bcrypt.hashpw(secrets.token_bytes(32), bcrypt.gensalt(rounds=12)).decode('ascii'))"
+    try:
+        result = subprocess.run(["/usr/bin/python3", "-I", "-c", code], capture_output=True,
+                                text=True, timeout=15, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        raise ValueError("Synthetic owner hash generator unavailable") from None
+    hashed = result.stdout.strip()
+    require(result.returncode == 0 and re.fullmatch(r"\$2b\$12\$[./A-Za-z0-9]{53}", hashed),
+            "Synthetic owner hash generation failed")
+    return hashed
+
+
 def qualify(docker, require, case, root, app_network, review_ip, ca, token, status, expected, image_id):
     host = "wrong.internal" if case == "wronghost" else HOST
     auth = secrets.token_urlsafe(32) if case == "wrongtoken" else token
@@ -237,7 +250,9 @@ def qualify(docker, require, case, root, app_network, review_ip, ca, token, stat
     if case != "untrusted":
         args += ["-e", "NODE_EXTRA_CA_CERTS=/fixtures/review-ca.crt", "--mount",
                  f"type=bind,source={ca},target=/fixtures/review-ca.crt,readonly"]
-    for key, value in ENV.items():
+    env = dict(ENV)
+    env["N8N_INSTANCE_OWNER_PASSWORD_HASH"] = owner_bootstrap_hash(require)
+    for key, value in env.items():
         args += ["-e", key + "=" + value]
     try:
         result = docker("execute n8n native credential fixture", *args, "--entrypoint", "sh", PIN,
