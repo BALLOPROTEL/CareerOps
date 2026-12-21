@@ -17,6 +17,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 from time import sleep
 
+from ci_review_n8n_fixture import image_prepare, qualify
+
 PROJECT = "careerops-j02-ci"
 DB_NET = "careerops-review-int-db"
 APP_NET = "careerops-review-int-app"
@@ -349,6 +351,7 @@ def main():
     require(re.fullmatch(r"sha256:[a-f0-9]{64}", expected_image), "Image identity")
     docker("load exact archive", "image", "load", "--input", str(out / "image.tar"))
     require(docker("inspect exact image", "image", "inspect", "--format", "{{.Id}}", IMAGE).stdout.strip() == expected_image, "Image mismatch")
+    n8n_id = image_prepare(docker, require)
     with ExitStack() as stack:
         root = Path(stack.enter_context(TemporaryDirectory()))
         stack.callback(run, "remove fixture tree", "sudo", "rm", "-rf", "--", str(root))
@@ -398,6 +401,12 @@ def main():
               "--mount", f"type=bind,source={db_ca},target=/fixture/ca.crt,readonly",
               "--entrypoint", "/usr/bin/python3", "-i", IMAGE, "-I", "-B", "-c", probe_code,
               "alternate", data=password)
+        def native_n8n(case, status, expected):
+            before = fingerprint()
+            qualify(docker, require, case, root, APP_NET, topology.review_app, app_ca,
+                    token, status, expected, n8n_id)
+            require(fingerprint() == before, "n8n fixture mutated business rows")
+
         initial = fingerprint()
         probe("actual SQL transport", "sql", "exec", container, "/usr/bin/python3",
               "-I", "-B", "-c", probe_code, "sql")
@@ -408,17 +417,23 @@ def main():
         peer("actual-body", topology, app_ca, token, 400, {"error":"invalid_request"}, body="x")
         peer("wrong-host", topology, app_ca, token, None, None, host="wrong.internal")
         peer("wrong-ca", topology, db_ca, token, None, None)
+        native_n8n("stopped", 409, {"error": "review_blocked"})
+        native_n8n("wrongtoken", 401, {"error": "unauthorized"})
+        native_n8n("wronghost", 409, {"error": "review_blocked"})
+        native_n8n("untrusted", 409, {"error": "review_blocked"})
         require(fingerprint()==initial, "Denied requests modified business rows")
         print("PASS: exact archived image -> TLS PostgreSQL, actual ACL and HTTPS refusals; stopped; no business writes", flush=True)
         controls(False)
         stack.callback(controls, True)
         before = fingerprint()
         peer("review-only", topology, app_ca, token, 200, EXPECTED)
+        native_n8n("allowed", 200, EXPECTED)
         require(fingerprint()==before, "Review mutated business rows")
         print("PASS: actual image returned exact review aggregate, no business writes", flush=True)
         fill_synthetic_quota()
         before = fingerprint()
         peer("quota-exhausted", topology, app_ca, token, 409, {"error":"review_blocked"})
+        native_n8n("quota", 409, {"error": "review_blocked"})
         require(fingerprint()==before, "Quota denial mutated business rows")
         print("PASS: synthetic quota exhausted, independent review HTTP denied", flush=True)
         controls(True)

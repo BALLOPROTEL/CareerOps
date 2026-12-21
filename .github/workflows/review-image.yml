@@ -22,5 +22,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 1
+      - name: Install distro bcrypt for one-use synthetic n8n owner hash
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-bcrypt
       - name: Qualify exact archived review image against disposable PostgreSQL
         run: PYTHONPATH="$PWD" python3 scripts/ci-review-image-integration.py

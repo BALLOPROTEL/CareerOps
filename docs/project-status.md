@@ -1,8 +1,41 @@
 # État du projet et cycle de vie du portefeuille
 
-Dernière revue : 20 décembre 2026.
+Dernière revue : 21 décembre 2026.
 
 **État vérifié : pilote technique sur VPS, mode simulation, arrêt d'urgence actif.** Aucun envoi réel depuis CareerOps, aucun connecteur réel activé. Cette page ne constitue ni une autorisation de production ni un changement de configuration.
+
+## Dernière qualification GitHub — 21 décembre 2026
+
+**#50 fusionnée et certifiée** : main `ed060a9f41441f2ed778d28971c4c4dc9886881c`,
+CI post-fusion 6/6 PASS, image review minimale scannée et smoke réel,
+rendu PDF/message synthétique. Les deux P2 Codex ont été traités avant fusion.
+
+**#51 fusionnée et certifiée** : head qualifié
+`10892e3bbc2bd6f6ceff52656a6ee54249def1cc`, main
+`eb8fa8950d084da2c86db361a9b390dd82b848d0`. Six workflows PR PASS
+et six workflows push PASS, Quality Gate Sonar PASS, 0 nouveau problème
+ou hotspot ; couverture nouvelle Sonar affichée 0,0 % (pas de mesure
+instrumentée de la recette). Revue de code Codex exacte sans constat,
+3/3 fils résolus. Revue spécialisée sécurité indisponible : qualification
+alternative documentée, autorisée, sans contournement. Proof PR :
+https://github.com/BALLOPROTEL/CareerOps/pull/51#issuecomment-7907119658.
+Push Review image 50766603607 : image exacte
+`sha256:b084511902b8a440aabc07bac7ca2ba4bbb7edc5e66e5242b3368ea91926a7f0`,
+scan, smoke, réseau interne, TLS PostgreSQL, ACL/HBA, dix cas HTTPS,
+review-only exact sans écriture métier ou réservation créée, quota
+synthétique et stop restauré. Push J02 50766603621 : n8n réel vers
+harnais de statut et de revue, restauration chiffrée, ACL et NOLOGIN PASS.
+Aucune activation VPS.
+
+**Tranche candidate suivante (CI uniquement)** : client n8n réel sur
+l'image review exacte avec credential HTTP Header Auth native chiffrée,
+workflow manuel inactif, six cas, empreintes métier et isolation après
+chacun. Cinq tests purs locaux PASS ; Docker réel à qualifier par CI.
+Voir `docs/j10-review-n8n-native.md`. Le parcours conjoint des deux images
+exactes et des deux credentials, la charge et la recette opérateur restent
+distincts. Pas de changement du statut CV V3 approuvé, ni du pilote, ni
+de l'automatisation ChatGPT. Dernière preuve VPS fournie par l'opérateur
+ci-dessous ; aucun nouveau contrôle live n'est allégué.
 
 ## Dernière preuve opérateur — 20 décembre 2026
 
