@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import re
 from time import monotonic
 
+from careerops.batch import plan_batch
 from careerops.cv_store import approved_document
 from careerops.dashboard_web import CSS, content_security_policy
 from careerops.review_batch import prepare_review_batch
@@ -46,18 +47,49 @@ class MVPReview:
     batch: object = field(repr=False)
     documentary_version: int
     generated_at: datetime
+    admitted_count: int
+    manually_selected: bool
 
     @property
     def drafts(self):
         return tuple(item for item in self.batch.items if item.bundle is not None)
 
 
-def prepare_mvp_review(repository, source_inputs, *, documentary_version=3, clock=_utc_now):
+def _select_offers(repository, offers, selected_ids):
+    """Explicit private shortlist, never a new source authorization.
+
+    Check collisions against the *entire* admitted lot before any filtering.
+    A selected identity cannot hide an ambiguous or duplicate full-lot result.
+    The regular review planner then applies the quota, qualification and stop
+    again to this shortlist; an unqualified entry is not automatically replaced.
+    """
+    if (type(selected_ids) not in (list, tuple) or not 1 <= len(selected_ids) <= TARGET
+            or any(type(pair) not in (list, tuple) or len(pair) != 2
+                   or any(type(value) is not str or not value or len(value) > 500 for value in pair)
+                   for pair in selected_ids)):
+        raise ValueError("Invalid private offer shortlist")
+    ids = {tuple(pair) for pair in selected_ids}
+    if len(ids) != len(selected_ids):
+        raise ValueError("Duplicate shortlist identity")
+    available = {(offer.source, offer.external_id): offer for offer in offers}
+    if len(available) != len(offers) or not ids <= available.keys():
+        raise PermissionError("Unknown or ambiguous shortlist identity")
+    full_plan = plan_batch(repository, offers)
+    blocked = {"source_identity_conflict", "ambiguous_reference", "canonical_duplicate"}
+    if any((item.offer.source, item.offer.external_id) in ids and item.reason in blocked
+           for item in full_plan["items"]):
+        raise PermissionError("Shortlist contains unresolved full-lot duplicate or ambiguity")
+    return [offer for offer in offers if (offer.source, offer.external_id) in ids]
+
+
+def prepare_mvp_review(repository, source_inputs, *, selected_ids=None, documentary_version=3, clock=_utc_now):
     """Use exactly the existing approval/qualification gates on one combined lot.
 
     Each source input is (catalog bytes, snapshot bytes, approval bytes)
     from separately trusted operator-controlled inputs. No source self-approval.
     An incomplete lot is displayed as incomplete, never padded with fake offers.
+    Optional selected_ids are exact (source, external_id) pairs from a separate
+    human review, never a substitute for complete snapshots or policy approval.
     """
     if type(documentary_version) is not int or documentary_version < 1:
         raise ValueError("Approved documentary version required")
@@ -78,6 +110,9 @@ def prepare_mvp_review(repository, source_inputs, *, documentary_version=3, cloc
         offers.extend(snapshot.offers_at(now))
         if len(offers) > MAX_SNAPSHOT_OFFERS:
             raise ValueError("Combined review batch too large")
+    admitted_count = len(offers)
+    if selected_ids is not None:
+        offers = _select_offers(repository, offers, selected_ids)
     batch = prepare_review_batch(repository, offers)
     completed = clock()
     for snapshot in snapshots:
@@ -92,7 +127,7 @@ def prepare_mvp_review(repository, source_inputs, *, documentary_version=3, cloc
         if (len(item.bundle.pdf) > MAX_PDF_BYTES
                 or len((item.bundle.message.subject + "\n" + item.bundle.message.body).encode()) > MAX_MESSAGE_BYTES):
             raise ValueError("Review document too large")
-    return MVPReview(batch, documentary_version, completed)
+    return MVPReview(batch, documentary_version, completed, admitted_count, selected_ids is not None)
 
 
 def _review_reasons(review):
@@ -134,6 +169,9 @@ def render_review_page(review):
     counts = review.batch.summary()
     missing = TARGET - len(drafts)
     reasons_html = _review_reasons(review)
+    selection_html = (f'<p>Revue humaine : {counts["offers"]} offre(s) sélectionnée(s) sur '
+                      f'{review.admitted_count} annonce(s) admise(s). Aucun remplacement automatique.</p>'
+                      if review.manually_selected else "")
     advice = ("Consulter les motifs ci-dessous ou compléter les sources autorisées."
               if reasons_html else "Le lot admis ne suffit pas ; compléter les sources autorisées.")
     shortage = (f'<p>Il manque {missing} CV pour atteindre l’objectif de {TARGET}. {advice}</p>'
@@ -143,7 +181,7 @@ def render_review_page(review):
 <style>{CSS}</style></head><body><header><div class="brand">CareerOps <strong>AI</strong></div>
 <div class="meta">Recette privée · simulation · lot en mémoire</div></header><main>
 <div class="intro"><div><h1>Mes candidatures à relire</h1><p class="hint">Profil documentaire V{review.documentary_version} · {escape(review.generated_at.isoformat())}</p></div></div>
-<section class="notice"><strong>{state}</strong> Aucun envoi ni réservation. Ceci est une revue, pas une preuve d’envoi.{shortage}</section>
+<section class="notice"><strong>{state}</strong> Aucun envoi ni réservation. Ceci est une revue, pas une preuve d’envoi.{selection_html}{shortage}</section>
 <section class="grid"><div class="tile"><span>Offres analysées</span><div class="num">{counts["offers"]}</div></div>
 <div class="tile"><span>CV personnalisés</span><div class="num">{len(drafts)}/{TARGET}</div></div>
 <div class="tile"><span>Réservations créées</span><div class="num">0</div></div>
@@ -157,7 +195,7 @@ def render_review_page(review):
 
 
 def build_mvp_review_server(repository_scope, source_inputs, dashboard_password, *,
-                            documentary_version=3, port=0, clock=_utc_now):
+                            selected_ids=None, documentary_version=3, port=0, clock=_utc_now):
     """One bounded private review session; no DB access after report preparation.
 
     Use a freshly generated local-only credential, distinct from existing
@@ -169,7 +207,7 @@ def build_mvp_review_server(repository_scope, source_inputs, dashboard_password,
     if type(port) is not int or not 0 <= port <= 65535:
         raise ValueError("Invalid local port")
     with repository_scope() as repository:
-        review = prepare_mvp_review(repository, source_inputs,
+        review = prepare_mvp_review(repository, source_inputs, selected_ids=selected_ids,
                                     documentary_version=documentary_version, clock=clock)
     html = render_review_page(review).encode("utf-8")
     files = {f"{PATH}/cv/{i}": item.bundle.pdf for i, item in enumerate(review.drafts, 1)}

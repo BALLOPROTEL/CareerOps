@@ -48,9 +48,9 @@ class MVPReviewTests(unittest.TestCase):
     def setUp(self):
         self.repo = ReadRepository()
 
-    def prepare(self, sources):
+    def prepare(self, sources, **kwargs):
         with patch("careerops.review_batch.compose_draft", return_value=bundle()):
-            return prepare_mvp_review(self.repo, sources, documentary_version=1, clock=lambda: NOW)
+            return prepare_mvp_review(self.repo, sources, documentary_version=1, clock=lambda: NOW, **kwargs)
 
     def test_ten_across_two_sources_no_reservation(self):
         review = self.prepare([source_input("fixture-a", 6), source_input("fixture-b", 6)])
@@ -110,6 +110,70 @@ class MVPReviewTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             build_mvp_review_server(lambda: repo_scope(self.repo), source, PASSWORD,
                                     documentary_version=3, clock=lambda: NOW)
+
+    def test_shortlist_exact_identity_over_cap_without_autofill(self):
+        sources = [source_input("fixture-a", 8), source_input("fixture-b", 8)]
+        # An admissible offer outside the initial top ten can be chosen by a human.
+        ids = [("greenhouse:global:fixture-b", "8"), ("greenhouse:global:fixture-a", "2")]
+        review = self.prepare(sources, selected_ids=ids)
+        self.assertEqual(len(review.drafts), 2)
+        self.assertEqual(review.admitted_count, 16)
+        self.assertEqual({(item.plan.offer.source, item.plan.offer.external_id) for item in review.drafts}, set(ids))
+        self.assertIn("2 offre(s) sélectionnée(s) sur 16", render_review_page(review))
+        self.assertIn("2/10", render_review_page(review))
+
+    def test_shortlist_refuses_duplicate_unknown_empty_and_oversized(self):
+        sources = [source_input("fixture-a", 10)]
+        key = ("greenhouse:global:fixture-a", "1")
+        for invalid in ([], [key, key], [key] * 11, [("wrong", "1")], [(key[0], "999")], [key[0]], [(key[0], 1)]):
+            with self.subTest(invalid=invalid), self.assertRaises((ValueError, PermissionError)):
+                self.prepare(sources, selected_ids=invalid)
+
+    def test_shortlist_does_not_bypass_approval_stop_or_quota(self):
+        source = source_input("fixture-a", 4)
+        ids = [("greenhouse:global:fixture-a", str(i)) for i in range(1, 5)]
+        with self.assertRaises(PermissionError):
+            self.prepare([(source[0], source[1] + b" ", source[2])], selected_ids=ids)
+        self.repo.state["emergency_stop"] = True
+        with self.assertRaises(PermissionError):
+            self.prepare([source], selected_ids=ids)
+        self.repo.state["emergency_stop"] = False
+        self.repo.state["simulated_today"] = 9
+        review = self.prepare([source], selected_ids=ids)
+        self.assertEqual(len(review.drafts), 1)
+        self.assertEqual(self.repo.state["simulated_today"], 9)
+        self.assertEqual(review.batch.summary()["applications_sent"], 0)
+
+    def test_shortlist_cannot_force_senior_offer(self):
+        review = self.prepare([source_input("fixture-a", 4, senior=True)],
+                              selected_ids=[("greenhouse:global:fixture-a", "1")])
+        self.assertEqual(len(review.drafts), 0)
+        self.assertEqual(review.batch.summary()["review"], 1)
+
+    def test_shortlist_cannot_hide_ambiguous_full_lot(self):
+        catalog, snapshot, approval = source_input("fixture-a", 2)
+        data = json.loads(snapshot)
+        first, second = data["payload"]["jobs"]
+        second["title"] = first["title"]
+        first["requisition_id"] = second["requisition_id"] = ""
+        raw = json.dumps(data).encode()
+        proof = json.loads(approval)
+        proof["snapshot_sha256"] = sha256(raw).hexdigest()
+        with self.assertRaises(PermissionError):
+            self.prepare([(catalog, raw, json.dumps(proof).encode())],
+                         selected_ids=[("greenhouse:global:fixture-a", "1")])
+
+    def test_shortlist_cannot_hide_canonical_duplicate(self):
+        catalog, snapshot, approval = source_input("fixture-a", 2)
+        data = json.loads(snapshot)
+        first, second = data["payload"]["jobs"]
+        second["title"], second["requisition_id"] = first["title"], first["requisition_id"]
+        raw = json.dumps(data).encode()
+        proof = json.loads(approval)
+        proof["snapshot_sha256"] = sha256(raw).hexdigest()
+        with self.assertRaises(PermissionError):
+            self.prepare([(catalog, raw, json.dumps(proof).encode())],
+                         selected_ids=[("greenhouse:global:fixture-a", "2")])
 
     def test_expired_source_after_generation_refused(self):
         from datetime import timedelta

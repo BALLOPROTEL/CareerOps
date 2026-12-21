@@ -14,8 +14,10 @@ class MVPRealReview(unittest.TestCase):
     def test_ten_real_pdfs_private_dashboard_zero_send(self):
         repo = ReadRepository()
         sources = [source_input("fixture-a", 6), source_input("fixture-b", 6)]
+        selected = [(f"greenhouse:global:{slug}", str(i))
+                    for slug in ("fixture-a", "fixture-b") for i in range(2, 7)]
         with build_mvp_review_server(lambda: repo_scope(repo), sources, PASSWORD,
-                                     documentary_version=1, clock=lambda: NOW) as server:
+                                     selected_ids=selected, documentary_version=1, clock=lambda: NOW) as server:
             self.assertEqual(server.server_address[0], "127.0.0.1")
             worker = Thread(target=server.serve_forever, daemon=True)
             worker.start()
@@ -40,6 +42,10 @@ class MVPRealReview(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertEqual(headers["Cache-Control"], "no-store")
                 self.assertIn("10/10", body.decode())
+                self.assertIn("10 offre(s) sélectionnée(s) sur 12", body.decode())
+                self.assertNotIn("Junior DevOps Engineer fixture-a 1<br>", body.decode())
+                self.assertNotIn("Junior DevOps Engineer fixture-b 1<br>", body.decode())
+                self.assertIn("Junior DevOps Engineer fixture-b 6<br>", body.decode())
                 self.assertEqual(body.decode().count("Télécharger le CV PDF"), 10)
                 digests = set()
                 for n in range(1, 11):
