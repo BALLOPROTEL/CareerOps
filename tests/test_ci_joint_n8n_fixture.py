@@ -79,6 +79,15 @@ console.log(String(ans));
             self.assertEqual(result.stdout.strip(), str(expected).lower())
 
         check(encrypted, fixture, True)
+        reordered = copy.deepcopy(fixture)
+        reordered["nodes"].reverse()
+        reordered["connections"] = dict(reversed(list(reordered["connections"].items())))
+        check(list(reversed(encrypted)), reordered, True)
+        for malformed_id in (None, 42, [CREDENTIAL_ID], "unexpected"):
+            bad = copy.deepcopy(encrypted)
+            bad[1]["id"] = malformed_id
+            check(bad, fixture, False)
+        check([None, encrypted[1]], fixture, False)
         bad = copy.deepcopy(encrypted)
         bad[1]["id"] = STATUS_ID
         check(bad, fixture, False)

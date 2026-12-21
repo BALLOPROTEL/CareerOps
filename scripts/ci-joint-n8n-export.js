@@ -1,19 +1,28 @@
 // CI-only export proof. Called after bootstrap and credential import.
+function compareKeys(left, right) {
+  // A total order even when locale collation considers distinct keys equivalent.
+  const order = left.localeCompare(right, "en");
+  if (order !== 0 || left === right) return order;
+  return left < right ? -1 : 1;
+}
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
   if (value !== null && typeof value === "object") {
-    return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
+    return Object.fromEntries(Object.keys(value).sort(compareKeys).map(key => [key, canonical(value[key])]));
   }
   return value;
 }
 function equal(left, right) {
   return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
 }
-function jointExportMatches(input, exp, raw, wf, workflowRaw, fixture, expectedId) {
+function exactCredentialIds(items) {
   const expected = ["careeropsReviewCI", "careeropsStatusCI"];
-  if (!Array.isArray(input) || !Array.isArray(exp) || input.length !== 2 || exp.length !== 2 ||
-      !equal(input.map(item => item.id).sort(), expected) ||
-      !equal(exp.map(item => item.id).sort(), expected)) return false;
+  if (!Array.isArray(items) || items.length !== expected.length) return false;
+  const ids = new Set(items.map(item => item?.id));
+  return ids.size === expected.length && expected.every(id => ids.has(id));
+}
+function jointExportMatches(input, exp, raw, wf, workflowRaw, fixture, expectedId) {
+  if (!exactCredentialIds(input) || !exactCredentialIds(exp)) return false;
   const values = input.map(item => item.data?.value);
   if (new Set(values).size !== 2 || input.some(item => item.type !== "httpHeaderAuth" ||
       item.data?.name !== "Authorization" || typeof item.data?.value !== "string" ||
