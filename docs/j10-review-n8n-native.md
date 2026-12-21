@@ -42,3 +42,7 @@ charge, stockage des livrables et déploiement opérateur restent à qualifier.
 L'automatisation ChatGPT existante reste inchangée. Aucun connecteur externe
 ou envoi n'est autorisé, même en cas de CI verte. Cette page énonce les
 critères de recette et ne constitue pas un résultat de test.
+
+## Première CI et remédiation ciblée
+
+La première CI #52 est à 5/6 : l'image de revue scannée et le smoke sont PASS, mais le téléchargement du digest n8n échoue avant le démarrage de la recette intégrée (run 50767826024). J02 sur le même head a acquis ce même digest et est PASS. La cause exacte du premier refus n'était pas exposée par le harnais. Trois tentatives bornées (15 s, 45 s d'attente) du même digest, sans substitution, et catégories d'erreur sans sortie brute ont été ajoutées ; refus immédiat des erreurs d'authentification, manifeste ou intégrité. Huit tests purs locaux PASS. Nouvelle CI requise, aucune qualification intégrée alléguée.
