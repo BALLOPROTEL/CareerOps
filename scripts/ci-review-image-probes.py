@@ -80,10 +80,24 @@ def https_peer():
             # are required above; the separate framing test requires exact 400.
             require(x["method"] == "POST" and x["body"] == "x" and x["status"] == 400)
         else:
-            stage("https-result")
-            result = json.loads(response.read(4096))
+            stage("https-headers")
+            expected = json.dumps(x["result"], separators=(",", ":"), allow_nan=False).encode("utf-8")
             require(response.getheader("Cache-Control") == "no-store"
-                    and response.status == x["status"] and result == x["result"])
+                    and response.getheader("Content-Type") == "application/json"
+                    and response.getheader("Transfer-Encoding") is None
+                    and response.status == x["status"]
+                    and response.getheader("Content-Length") == str(len(expected)))
+            stage("https-result")
+            try:
+                result = json.loads(response.read())
+            except (ConnectionResetError, http.client.IncompleteRead) as exc:
+                # The exact rejection headers have already arrived. A close
+                # while reading the denial body cannot hide a success status.
+                # If bytes are available, they must match the rejection prefix.
+                require(x["method"] == "POST" and x["body"] == "x" and x["status"] == 400
+                        and expected.startswith(getattr(exc, "partial", b"")))
+            else:
+                require(result == x["result"])
     except ssl.SSLCertVerificationError:
         require(STAGE == "https-handshake" and x["status"] is None)
     finally:
