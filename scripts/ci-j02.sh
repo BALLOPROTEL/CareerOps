@@ -49,6 +49,8 @@ sudo apt-get update -qq
 sudo apt-get install -y python3-reportlab fonts-dejavu-core python3-psycopg2
 PYTHONPATH="$PWD/integration:$PWD" /usr/bin/python3 -m unittest discover -s integration_j05 -v
 PYTHONPATH="$PWD/integration:$PWD/integration_j05:$PWD" /usr/bin/python3 -m unittest discover -s integration_j10 -v
+PYTHONPATH="$PWD/tests:$PWD" /usr/bin/python3 -m unittest discover -s integration_j10_archive -v
 bash scripts/ci-j02-encrypted.sh
 bash scripts/scan-images.sh postgres
+
 
