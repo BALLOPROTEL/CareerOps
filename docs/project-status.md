@@ -59,16 +59,37 @@ d'écriture métier ou soumission. Push J02 50775563180 / job
 156688719675 : restauration chiffrée, ACL et NOLOGIN PASS.
 Aucune activation VPS.
 
-**Tranche candidate suivante (CI uniquement)** : workflow n8n manuel
-inactif, deux credentials HTTP Header Auth natifs chiffrés, export
-vérifié, GET statut exact puis POST review conditionnel, huit scénarios
-(stop, autorisé, deux refus auth, deux bundles TLS incomplets, quota,
-stop restauré). Contrôles d'empreintes et absence de nouvelle réservation
-ou soumission. Dix nouveaux tests purs et dix-sept régressions PASS,
-validation réelle Docker et revue du head exact requises. Voir
-`docs/j10-joint-n8n.md`. Aucun changement du CV V3 approuvé, du pilote,
-ni de l'automatisation ChatGPT. Dernière preuve VPS fournie par
-l'opérateur ci-dessous ; aucun nouveau contrôle live.
+**#54 fusionnée et certifiée** : head qualifié `52f555e58f890770ed84be77e07219bf861cb637`,
+main `322c1f5fb552284f0844f936e3be18aa8cfb8ec9`. Six workflows PR PASS
+(190 tests), Sonar Quality Gate PASS (0 nouveau problème/accepté/hotspot,
+couverture 0,0 % non instrumentée), revue code Codex exacte sans constat,
+aucun fil ouvert ; revue spécialisée indisponible (réserve maintenue).
+Preuve pré-fusion : https://github.com/BALLOPROTEL/CareerOps/pull/54#issuecomment-7913579610.
+Review image 50808725677 / job 156801049199 : images exactes scannées,
+six cas n8n natifs et dix HTTPS, cohabitation, huit nouveaux scénarios n8n
+conjoints PASS, deux credentials chiffrées, workflow manuel inactif,
+quota et arrêt restaurés, aucune écriture métier ou nouvelle réservation/
+soumission. J02 50808725707 : restauration chiffrée, ACL et NOLOGIN PASS.
+Certification push 6/6 PASS : Review image 50811148414 / job 156809323434,
+huit cas natifs conjoints, deux archives exactes scannées et smoke-testées,
+HBA croisés et zéro soumission. J02 push 50811148214 / job 156809322262 :
+restauration chiffrée, ACL et NOLOGIN PASS. Aucun déploiement VPS.
+
+**Tranche candidate suivante (CI uniquement)** : qualification bornée de
+charge/saturation des deux images exactes dans le clone, quatre handshakes
+TLS vérifiés par service, refus du cinquième, indépendance de l'autre
+service, récupération des slots et contention de génération 200/429,
+empreintes métier et contrôles inchangés aux bornes du test. Premier head #55 : 6/6 CI PR, 197 tests, Quality Gate PASS ;
+run 50811832395 / job 156811655960 : 4 refus de saturation par service,
+1 réponse 200 / 3 réponses 429, maximum POST 45 ms dans clone, reprise
+et zéro écriture métier ou soumission. Un P2 Codex a révélé que la lecture
+HTTPResponse.read() masque les octets après Content-Length. Correction :
+lecture bornée du flux après headers jusqu'à EOF (Connection: close exigé),
+refus surplus/troncature/timeout/framing ambigu ; 37/37 tests ciblés PASS
+(3 régressions supplémentaires sur le véritable parseur HTTPResponse).
+Nouvelle CI Docker et revue exactes nécessaires. Voir
+`docs/j10-joint-load.md`. Aucun changement au CV V3 approuvé, au pilote,
+ni à l'automatisation ChatGPT ; dernière preuve VPS opérateur ci-dessous.
 
 ## Dernière preuve opérateur — 20 décembre 2026
 
