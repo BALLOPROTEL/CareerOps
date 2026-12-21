@@ -1,7 +1,8 @@
 """Pure tests of CI fixture construction and proof acceptance; no Docker."""
 from types import SimpleNamespace
 import unittest
-from scripts.ci_review_n8n_fixture import (HOST, MARKERS, CREDENTIAL_ID, PIN, acquire_pinned, pull_category, workflow, verify_execution)
+from unittest.mock import patch
+from scripts.ci_review_n8n_fixture import (HOST, MARKERS, CREDENTIAL_ID, PIN, acquire_pinned, owner_bootstrap_hash, pull_category, workflow, verify_execution)
 
 
 def require(ok, label):
@@ -44,6 +45,14 @@ class ReviewN8nFixtureTests(unittest.TestCase):
             acquire_pinned(docker, require, pause=pauses.append)
         self.assertEqual(calls, [("pull", PIN)] * 3)
         self.assertEqual(pauses, [15, 45])
+
+    def test_owner_hash_rejects_bad_generator_output(self):
+        with patch("scripts.ci_review_n8n_fixture.subprocess.run") as run:
+            run.return_value = SimpleNamespace(stdout="invalid", returncode=0)
+            with self.assertRaises(ValueError):
+                owner_bootstrap_hash(require)
+            self.assertEqual(run.call_args.args[0][:3], ["/usr/bin/python3", "-I", "-c"])
+            self.assertTrue(run.call_args.kwargs["capture_output"])
 
     def test_inactive_manual_workflow(self):
         fixture = workflow("stopped", 409, {"error": "review_blocked"}, HOST)
