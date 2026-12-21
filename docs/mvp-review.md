@@ -13,6 +13,12 @@ Les corrections bloquantes de sécurité ou de conformité restent nécessaires.
    expressément approuvées, récentes, vérifiées et au réseau qualifié.
 2. Appliquer le moteur existant au lot combiné : qualification réelle,
    déduplication, capacité restante, garde de simulation et profil V3.
+   Pour le lot réel, la revue humaine doit fournir la liste explicite des
+   identités `(source, external_id)` retenues (1 à 10). Les flux complets
+   restent intacts ; aucun doublon/ambiguïté détecté dans le lot complet
+   ne devient admissible par simple exclusion de l’autre annonce. Le score,
+   la capacité restante et l’arrêt restent contraignants ; aucun remplacement
+   automatique d’une offre refusée.
    Si moins de dix offres admissibles, afficher le nombre réel et la cause,
    compléter les sources autorisées ensuite ; ne pas créer de fausses offres.
 3. Générer les CV PDF et les messages à partir des seuls faits approuvés.
@@ -77,8 +83,11 @@ from scripts.mvp_review_dashboard import build_mvp_review_server
 # scope_clone : scope TLS/READ ONLY existant dans le clone.
 # approved_inputs : liste de (catalog_raw, snapshot_raw, approval_raw),
 #                   approuvés séparément, depuis les entrées privées.
+# selected_ids : sélection humaine distincte, identités exactes des offres
+#                admises (source, external_id), pas les titres ni les URLs.
 # review_password : nouveau secret dédié, transmis hors logs.
 with build_mvp_review_server(scope_clone, approved_inputs, review_password,
+                             selected_ids=selected_ids,
                              documentary_version=3, port=0) as review:
     # Seulement le port local, aucun secret ni donnée métier.
     print(f"http://127.0.0.1:{review.server_port}/dashboard/revue", flush=True)
