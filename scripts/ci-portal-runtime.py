@@ -43,8 +43,16 @@ def docker(label, *args, **kw):
     return run(label, "docker", *args, **kw)
 
 
+sql_count=0
+
 def sql(statement, db="careerops", *args):
-    return docker("synthetic SQL", "exec", "-i", PG, "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", db, *args, data=statement).stdout.strip()
+    global sql_count
+    sql_count+=1
+    r=docker("synthetic SQL", "exec", "-i", PG, "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=sqlstate", "-U", "postgres", "-d", db, *args, data=statement, check=False)
+    if r.returncode:
+        code=re.search(r"ERROR:\s+([0-9A-Z]{5})\b",r.stderr)
+        raise RuntimeError(f"Synthetic SQL step {sql_count}: state {code.group(1) if code else "unknown"}")
+    return r.stdout.strip()
 
 
 def q(value):
@@ -109,7 +117,7 @@ GRANT CONNECT ON DATABASE careerops TO careerops_runtime;""","postgres")
                 require(sql(f"SELECT careerops.put_cv_document('{TENANT}',{q(json.dumps(doc))}::jsonb);")==str(v),"Document version")
                 sql(f"SELECT careerops.approve_cv_document('{TENANT}',{v});")
             sql(f"SELECT careerops.set_controls('{TENANT}',true,10);")
-            for name,variable in (("provision-status-reader.sql","status_tenant"),("provision-dashboard-activity.sql","status_tenant"),("provision-review-reader.sql","review_tenant")):
+            for name,variable in (("provision-status-reader.sql","status_tenant"),("provision-dashboard-activity.sql","status_tenant"),("provision-n8n-status-reader.sql","status_tenant"),("provision-review-reader.sql","review_tenant")):
                 sql((BASE/"scripts"/name).read_text(),"careerops","-v",variable+"="+TENANT)
             # Reuse the repository's tested CA and certificate helper without running its integration entrypoint.
             sp=importlib.util.spec_from_file_location("ci_review_fixture",BASE/"scripts/ci-review-image-integration.py")
