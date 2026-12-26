@@ -1,0 +1,65 @@
+"""Synthetic CI browser client, called only inside the disposable namespace."""
+from base64 import b64encode
+from hashlib import sha256
+import http.client
+from pathlib import Path
+import re
+import sys
+from urllib.parse import urlencode
+
+
+def main():
+    password=Path(sys.argv[1]).read_text().strip()
+    mode=sys.argv[2]
+    origin="http://127.0.0.1:8766"
+    auth="Basic "+b64encode(("operator:"+password).encode()).decode()
+    def call(method,path,fields=None,*,authenticated=True,same_origin=True):
+        c=http.client.HTTPConnection("127.0.0.1",8766,timeout=60)
+        headers={"Authorization":auth} if authenticated else {}
+        body=None
+        if fields is not None:
+            body=urlencode(fields)
+            headers.update({"Content-Type":"application/x-www-form-urlencoded","Origin":origin if same_origin else "https://example.invalid"})
+        try:
+            c.request(method,path,body,headers)
+            r=c.getresponse()
+            return r.status,dict(r.getheaders()),r.read()
+        finally:c.close()
+    assert call("GET","/dashboard",authenticated=False)[0]==401
+    assert call("GET","/dashboard")[0]==200
+    if mode=="ready":return
+    page=call("GET","/dashboard/offres")[2].decode()
+    lot=re.search('name="lot" value="([a-f0-9]{64})"',page)
+    csrf=re.search('name="csrf" value="([^\"]+)"',page).group(1)
+    if mode=="stopped":
+        assert lot
+        fields=[("csrf",csrf),("lot",lot.group(1))]
+        assert call("POST","/dashboard/approuver",fields,same_origin=False)[0]==403
+        assert call("POST","/dashboard/collecte",[("csrf","wrong")])[0]==403
+        assert call("POST","/dashboard/collecte",[("csrf",csrf)])[1]["Location"].endswith("notice=refresh")
+        assert call("POST","/dashboard/approuver",fields)[1]["Location"].endswith("notice=approved")
+        page=call("GET","/dashboard/offres")[2].decode()
+        assert 'name="offer"' not in page
+        return
+    if mode=="generate":
+        assert lot
+        ids=re.findall('name="offer" value="([a-f0-9]{64})"',page)
+        assert len(ids)==10
+        fields=[("csrf",csrf),("lot",lot.group(1))]+[("offer",i) for i in ids]
+        assert call("POST","/dashboard/generer",fields)[1]["Location"].endswith("notice=generated")
+    elif mode!="reopen":raise ValueError("Invalid fixture mode")
+    page=call("GET","/dashboard/documents")[2].decode()
+    links=re.findall('href="(/dashboard/cv/[a-f0-9]{32})"',page)
+    assert len(links)==10
+    hashes=[]
+    for link in links:
+        status,headers,pdf=call("GET",link)
+        assert status==200 and headers["Content-Type"]=="application/pdf" and pdf.startswith(b"%PDF-") and len(pdf)>1000
+        hashes.append(sha256(pdf).hexdigest())
+    assert len(set(hashes))==10
+    if mode=="generate":
+        assert call("POST","/dashboard/valider",[("csrf",csrf),("id",links[0].rsplit("/",1)[1])])[1]["Location"].endswith("notice=validated")
+    assert call("GET","/dashboard/statistiques")[0]==200
+    print(sha256("".join(sorted(hashes)).encode()).hexdigest())
+
+if __name__=="__main__":main()

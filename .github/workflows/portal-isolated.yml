@@ -1,0 +1,38 @@
+name: Portal isolated image
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  qualify-portal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build, scan and smoke exact review image
+        run: bash scripts/ci-review-image.sh
+      - name: Build and scan PostgreSQL, without starting n8n
+        run: |
+          set -euo pipefail
+          python3 scripts/init-env.py
+          docker compose build --pull postgres
+          bash scripts/scan-images.sh postgres
+      - name: Installed age from signed distro packages
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends age
+      - name: Ten synthetic CVs through the exact isolated portal, persistence and ACL
+        run: PYTHONPATH="$PWD:$PWD/tests" python3 scripts/ci-portal-runtime.py
+      - name: Retain exact independently qualified review-only candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: isolated-portal-image-${{ github.sha }}
+          path: review-image-artifact/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+      - name: Remove synthetic configuration
+        if: always()
+        run: rm -f -- .env
