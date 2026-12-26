@@ -359,12 +359,24 @@ def main():
     require(bool(sources) and all(re.fullmatch(r"[a-f0-9]{64}  [A-Za-z0-9_./-]+", line)
                 and not Path(line[66:]).is_absolute() and ".." not in Path(line[66:]).parts
                 for line in sources), "Unexpected source manifest")
+    # Verify the exact runtime build inventory, including the two review tools.
+    expected_sources = {"Dockerfile", "scripts/mvp_review_dashboard.py", "scripts/review_archive.py"}
+    expected_sources.update("careerops/" + name + ".py" for name in (
+        "review_runtime review_repository review_policy review_sources review_service "
+        "review_http review_batch batch cv_bundle cv_document cv_editorial cv_facts "
+        "cv_message cv_pdf cv_store discovery domain persistence registry "
+        "dashboard_activity dashboard_service dashboard_snapshot dashboard_web "
+        "n8n_status_bridge status_http status_repository n8n_status_bridge_service "
+        "lever_public portal_feed portal_vault review_portal portal_runtime "
+    ).split())
+    require(len(sources) == len(expected_sources)
+            and {line[66:] for line in sources} == expected_sources,
+            "Unexpected or incomplete source inventory")
     for line in sources:
         name = line[66:]
-        require(name == "Dockerfile" or re.fullmatch(r"careerops/[a-z_0-9]+\.py", name),
-                "Unexpected source member")
         target = Path("infra/review-runtime/Dockerfile" if name == "Dockerfile" else name)
-        require(sha256(target.read_bytes()).hexdigest() == line[:64], "Source file mismatch")
+        require(target.is_file() and not target.is_symlink()
+                and sha256(target.read_bytes()).hexdigest() == line[:64], "Source file mismatch")
     expected_image = (out / "image.id").read_text().strip()
     require(re.fullmatch(r"sha256:[a-f0-9]{64}", expected_image), "Image identity")
     docker("load exact archive", "image", "load", "--input", str(out / "image.tar"))
