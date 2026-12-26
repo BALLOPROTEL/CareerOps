@@ -4,6 +4,7 @@ from hashlib import sha256
 import http.client
 from pathlib import Path
 import re
+import socket
 import sys
 from urllib.parse import urlencode
 
@@ -14,7 +15,14 @@ def main():
     origin="http://127.0.0.1:8766"
     auth="Basic "+b64encode(("operator:"+password).encode()).decode()
     def call(method,path,fields=None,*,authenticated=True,same_origin=True):
-        c=http.client.HTTPConnection("127.0.0.1",8766,timeout=60)
+        class LocalHTTP(http.client.HTTPConnection):
+            def connect(self):
+                if len(sys.argv)==4:
+                    self.sock=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
+                    self.sock.settimeout(self.timeout)
+                    self.sock.connect(sys.argv[3])
+                else:super().connect()
+        c=LocalHTTP("127.0.0.1",8766,timeout=60)
         headers={"Authorization":auth} if authenticated else {}
         body=None
         if fields is not None:
@@ -31,7 +39,7 @@ def main():
     page=call("GET","/dashboard/offres")[2].decode()
     lot=re.search('name="lot" value="([a-f0-9]{64})"',page)
     csrf=re.search('name="csrf" value="([^\"]+)"',page).group(1)
-    if mode=="stopped":
+    if mode in ("stopped","approve"):
         assert lot
         fields=[("csrf",csrf),("lot",lot.group(1))]
         assert call("POST","/dashboard/approuver",fields,same_origin=False)[0]==403
@@ -39,7 +47,8 @@ def main():
         assert call("POST","/dashboard/collecte",[("csrf",csrf)])[1]["Location"].endswith("notice=refresh")
         assert call("POST","/dashboard/approuver",fields)[1]["Location"].endswith("notice=approved")
         page=call("GET","/dashboard/offres")[2].decode()
-        assert 'name="offer"' not in page
+        if mode=="stopped":assert 'name="offer"' not in page
+        else:assert len(re.findall('name="offer" value="([a-f0-9]{64})"',page))==10
         return
     if mode=="generate":
         assert lot

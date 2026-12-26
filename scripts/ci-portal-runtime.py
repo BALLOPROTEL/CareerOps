@@ -16,6 +16,7 @@ import time
 
 from careerops.portal_feed import encode
 import test_review_portal as fixtures
+from ci_portal_service_fixture import qualify_service
 
 PG = "careerops-portal-ci-pg"
 WEB = "careerops-portal-ci-web"
@@ -117,8 +118,15 @@ GRANT CONNECT ON DATABASE careerops TO careerops_runtime;""","postgres")
                 require(sql(f"SELECT careerops.put_cv_document('{TENANT}',{q(json.dumps(doc))}::jsonb);")==str(v),"Document version")
                 sql(f"SELECT careerops.approve_cv_document('{TENANT}',{v});")
             sql(f"SELECT careerops.set_controls('{TENANT}',true,10);")
-            for name,variable in (("provision-status-reader.sql","status_tenant"),("provision-dashboard-activity.sql","status_tenant"),("provision-n8n-status-reader.sql","status_tenant"),("provision-review-reader.sql","review_tenant")):
+            for name,variable in (("provision-status-reader.sql","status_tenant"),("provision-dashboard-activity.sql","status_tenant"),("provision-n8n-status-reader.sql","status_tenant")):
                 sql((BASE/"scripts"/name).read_text(),"careerops","-v",variable+"="+TENANT)
+            # Exact stopped synthetic business-only archive for the permanent service.
+            seed=w/"seed.dump"
+            with seed.open("xb") as out_seed:
+                result=subprocess.run(["docker","exec",PG,"pg_dump","-U","postgres","-Fc","careerops"],stdout=out_seed,stderr=subprocess.DEVNULL,timeout=90,check=False)
+            require(result.returncode==0 and 0<seed.stat().st_size<10*1024*1024,"Seed dump proof")
+            seed.chmod(0o600)
+            sql((BASE/"scripts/provision-review-reader.sql").read_text(),"careerops","-v","review_tenant="+TENANT)
             # Reuse the repository's tested CA and certificate helper without running its integration entrypoint.
             sp=importlib.util.spec_from_file_location("ci_review_fixture",BASE/"scripts/ci-review-image-integration.py")
             helper=importlib.util.module_from_spec(sp);sys.modules[sp.name]=helper;sp.loader.exec_module(helper)
@@ -185,6 +193,7 @@ GRANT CONNECT ON DATABASE careerops TO careerops_runtime;""","postgres")
             # Re-own only the unique fixture directory before TemporaryDirectory cleanup.
             run("restore fixture ownership","sudo","chown","-R",f"{os.getuid()}:{os.getgid()}",temp)
             for dirpath,dirs,files in os.walk(temp):os.chmod(dirpath,0o700)
+        qualify_service(seed,pg_id,expected,feed,BASE)
 
 
 if __name__=="__main__":
