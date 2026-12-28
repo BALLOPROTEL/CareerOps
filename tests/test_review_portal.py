@@ -89,6 +89,12 @@ class CollectorUnitTests(unittest.TestCase):
             result=subprocess.run([*command[:5],"--help"],cwd=cwd,env={**os.environ,"PYTHONPATH":cwd},capture_output=True,text=True,timeout=10)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn("CareerOps public-only collector",result.stdout)
+        for forbidden in ("--inbox","--request","--portal-uid","--negative-port"):
+            self.assertNotIn(forbidden,result.stdout)
+            self.assertNotIn(forbidden,command)
+        with tempfile.TemporaryDirectory() as cwd:
+            result=subprocess.run([*command[:5],"--public-ip","8.8.8.8","--inbox","/tmp/untrusted"],cwd=cwd,capture_output=True,text=True,timeout=10)
+        self.assertEqual(result.returncode,2)
 
 class PortalTests(unittest.TestCase):
     def setUp(self):
@@ -136,7 +142,10 @@ class PortalTests(unittest.TestCase):
                 self.assertEqual(call("POST","/dashboard/collecte",[],csrf="wrong")[0],403)
                 self.assertEqual(call("POST","/dashboard/collecte",[])[0],303)
                 self.assertTrue(self.inbox.requested)
-                page=call("GET","/dashboard/offres")[2].decode()
+                status,headers,raw=call("GET","/dashboard/offres")
+                self.assertEqual(status,200)
+                self.assertEqual(headers["Referrer-Policy"],"same-origin")
+                page=raw.decode()
                 self.assertIn("10 annonces",page)
                 lot=re.search('name="lot" value="([a-f0-9]{64})"',page).group(1)
                 self.assertEqual(call("POST","/dashboard/generer",[("lot",lot),("offer","wrong")])[1]["Location"],"/dashboard/offres?notice=blocked")

@@ -257,7 +257,10 @@ def build_portal_server(portal, password, *, port=8766, origin=None):
             self.send_header("Content-Security-Policy",CSP)
             self.send_header("X-Content-Type-Options","nosniff")
             self.send_header("X-Frame-Options","DENY")
-            self.send_header("Referrer-Policy","no-referrer")
+            # Same-origin form navigations must retain Origin. External
+            # announcement links already use noreferrer and this policy
+            # also suppresses referrers to other origins.
+            self.send_header("Referrer-Policy","same-origin")
             self.send_header("Connection","close")
             if code==401:self.send_header("WWW-Authenticate",'Basic realm="CareerOps", charset="UTF-8"')
             if location:self.send_header("Location",location)

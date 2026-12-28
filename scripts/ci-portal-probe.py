@@ -2,7 +2,7 @@
 from base64 import b64encode
 from hashlib import sha256
 import http.client
-from pathlib import Path
+import argparse
 import re
 import socket
 import sys
@@ -10,17 +10,25 @@ from urllib.parse import urlencode
 
 
 def main():
-    password=Path(sys.argv[1]).read_text().strip()
-    mode=sys.argv[2]
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("ready","stopped","approve","generate","reopen"))
+    parser.add_argument("--unix",action="store_true",help="Use fixed private fixture socket")
+    args=parser.parse_args()
+    password=sys.stdin.read(130).strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}",password):
+        raise ValueError("Invalid fixture credential")
+    mode=args.mode
     origin="http://127.0.0.1:8766"
     auth="Basic "+b64encode(("operator:"+password).encode()).decode()
     def call(method,path,fields=None,*,authenticated=True,same_origin=True):
+        if method not in ("GET","POST") or not re.fullmatch(r"/dashboard(?:/(?:offres|documents|statistiques|collecte|approuver|generer|valider|cv/[a-f0-9]{32}))?",path):
+            raise ValueError("Fixed local fixture route required")
         class LocalHTTP(http.client.HTTPConnection):
             def connect(self):
-                if len(sys.argv)==4:
+                if args.unix:
                     self.sock=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
                     self.sock.settimeout(self.timeout)
-                    self.sock.connect(sys.argv[3])
+                    self.sock.connect("/run/careerops-review/socket/portal.sock")
                 else:super().connect()
         c=LocalHTTP("127.0.0.1",8766,timeout=60)
         headers={"Authorization":auth} if authenticated else {}
@@ -34,7 +42,8 @@ def main():
             return r.status,dict(r.getheaders()),r.read()
         finally:c.close()
     assert call("GET","/dashboard",authenticated=False)[0]==401
-    assert call("GET","/dashboard")[0]==200
+    status,headers,_=call("GET","/dashboard")
+    assert status==200 and headers.get("Referrer-Policy")=="same-origin"
     if mode=="ready":return
     page=call("GET","/dashboard/offres")[2].decode()
     lot=re.search('name="lot" value="([a-f0-9]{64})"',page)

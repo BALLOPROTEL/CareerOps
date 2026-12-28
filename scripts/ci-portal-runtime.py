@@ -161,27 +161,26 @@ GRANT CONNECT ON DATABASE careerops TO careerops_runtime;""","postgres")
             run("collector ownership","sudo","chown","-R","10003:10002",str(feeds))
             run("directory permissions","sudo","chmod","2750",str(feeds),str(requests))
             run("runtime directory permission","sudo","chmod","0500",str(runtime))
-            probe_password=w/"probe-password";probe_password.write_text(web_password);probe_password.chmod(0o600)
             def start_web():
                 docker("start exact portal","run","-d","--pull","never","--name",WEB,"--label","careerops.portal.ci="+revision,"--network","container:"+PG,"--restart","no","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges","--log-driver","none","--memory","384m","--memory-swap","384m","--pids-limit","32",*[a for path,target,mode in ((runtime,"/run/careerops-portal",",readonly"),(feeds,"/feeds",",readonly"),(requests,"/requests",""),(vault,"/vault","")) for a in ("--mount",f"type=bind,source={path},target={target}{mode}")],"--entrypoint","/usr/bin/python3",expected,"-I","-B","-c","import sys; sys.path.insert(0,'/opt/careerops'); from careerops.portal_runtime import main; main()")
                 started.append(WEB)
                 for _ in range(30):
-                    if net("portal readiness","/usr/bin/python3","-I",str(BASE/"scripts/ci-portal-probe.py"),str(probe_password),"ready",check=False).returncode==0:return
+                    if net("portal readiness","/usr/bin/python3","-I",str(BASE/"scripts/ci-portal-probe.py"),"ready",data=web_password,check=False).returncode==0:return
                     time.sleep(1)
                 raise RuntimeError("Exact portal startup refused")
             start_web()
             # Refusal while stopped, then permission confined to this peerless clone.
-            net("stopped browser gate","/usr/bin/python3","-I",str(BASE/"scripts/ci-portal-probe.py"),str(probe_password),"stopped")
+            net("stopped browser gate","/usr/bin/python3","-I",str(BASE/"scripts/ci-portal-probe.py"),"stopped",data=web_password)
             marker=run("inspect public refresh marker","sudo","cat",str(requests/"refresh.json")).stdout
             require(set(json.loads(marker))=={"request","requested_at"},"Refresh marker contains unexpected fields")
             sql(f"SELECT careerops.set_controls('{TENANT}',false,10);")
             before=fingerprint()
-            result=net("browser full lot","/usr/bin/python3","-I",str(BASE/"scripts/ci-portal-probe.py"),str(probe_password),"generate",timeout=90).stdout.strip()
+            result=net("browser full lot","/usr/bin/python3","-I",str(BASE/"scripts/ci-portal-probe.py"),"generate",data=web_password,timeout=90).stdout.strip()
             require(re.fullmatch(r"[a-f0-9]{64}",result),"Invalid PDF proof")
             require(fingerprint()==before,"Business writes detected")
             docker("remove first portal","rm","-f",WEB);started.remove(WEB)
             start_web()
-            second=net("browser restart","/usr/bin/python3","-I",str(BASE/"scripts/ci-portal-probe.py"),str(probe_password),"reopen").stdout.strip()
+            second=net("browser restart","/usr/bin/python3","-I",str(BASE/"scripts/ci-portal-probe.py"),"reopen",data=web_password).stdout.strip()
             require(second==result,"Persistent PDFs changed")
             sql(f"SELECT careerops.set_controls('{TENANT}',true,10);")
             require(sql(f"SELECT careerops.simulation_status('{TENANT}')->>'applications_sent';")=="0","Unexpected send")

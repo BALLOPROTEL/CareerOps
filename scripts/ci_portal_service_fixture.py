@@ -15,8 +15,8 @@ def qualify_service(seed,pg_image,review_image,feed,source):
     base=Path('/opt/careerops-review');config=Path('/etc/careerops-review');state=Path('/var/lib/careerops-review');runtime=Path('/run/careerops-review')
     unit=Path('/etc/systemd/system/careerops-review-zone.service')
     service='careerops-review-zone.service'
-    def run(label,*args,ok=True,timeout=120):
-        result=subprocess.run(args,capture_output=True,text=True,timeout=timeout)
+    def run(label,*args,ok=True,timeout=120,data=None):
+        result=subprocess.run(args,input=data,capture_output=True,text=True,timeout=timeout)
         if ok and result.returncode:raise RuntimeError(f'{label}: exit {result.returncode}')
         return result
     def root(label,*args,**kwargs):return run(label,'sudo',*map(str,args),**kwargs)
@@ -70,14 +70,12 @@ def qualify_service(seed,pg_image,review_image,feed,source):
                 for line in logs.splitlines():
                     if re.fullmatch(r'(Refused at phase [a-z]+ line [0-9]+|CareerOps zone stopped/refused at [a-z]+)',line):print(line)
                 raise RuntimeError('Permanent service startup refused')
-            group=run('operator group','id','-g','careerops').stdout.strip()
-            install(password,runtime/'socket/ci-password','400','careerops',group)
             root('operator can read socket','-u','careerops','test','-w',runtime/'socket/portal.sock')
             # No public TCP listener or host loopback listener was added by this service.
             result=run('host ports','ss','-ltnH').stdout
             if re.search(r':8766\s',result):raise RuntimeError('Unexpected host TCP dashboard')
         def probe(mode):
-            return root('private operator browser '+mode,'-u','careerops','/usr/bin/python3','-I',base/'scripts/ci-portal-probe.py',runtime/'socket/ci-password',mode,runtime/'socket/portal.sock',timeout=120).stdout.strip()
+            return root('private operator browser '+mode,'-u','careerops','/usr/bin/python3','-I',base/'scripts/ci-portal-probe.py',mode,'--unix',timeout=120,data=password.read_text()).stdout.strip()
         start();probe('approve');first=probe('generate')
         if not re.fullmatch('[a-f0-9]{64}',first):raise RuntimeError('Missing PDF proof')
         counts=run('zero business writes','docker','exec','careerops-review-zone-db','psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','careerops','-c',"SELECT (SELECT count(*) FROM careerops.reservations)::text || ':' ||(SELECT count(*) FROM careerops.applications)::text || ':' ||(SELECT count(*) FROM careerops.simulation_ledger)::text;").stdout.strip()

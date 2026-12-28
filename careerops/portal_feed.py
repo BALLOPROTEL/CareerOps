@@ -254,13 +254,13 @@ def collect_once(inbox,request,portal_uid,public_ip,negative_port):
 
 def main():
     parser=argparse.ArgumentParser(description="CareerOps public-only collector")
-    parser.add_argument("--inbox",required=True,type=Path)
-    parser.add_argument("--request",required=True,type=Path)
-    parser.add_argument("--portal-uid",required=True,type=int)
-    parser.add_argument("--public-ip",required=True)
-    parser.add_argument("--negative-port",type=int,default=8765)
+    parser.add_argument("--public-ip",required=True,type=public_ipv4)
     args=parser.parse_args()
-    collect_once(args.inbox,args.request,args.portal_uid,args.public_ip,args.negative_port)
+    # The privileged unit defines these paths and identities, not the caller.
+    # No CLI input can select a file, an owner, or the negative-control target.
+    collect_once(Path("/var/lib/careerops-review/feeds/latest.json"),
+                 Path("/var/lib/careerops-review/requests/refresh.json"),
+                 10002,args.public_ip,8765)
 
 if __name__=="__main__":
     main()
