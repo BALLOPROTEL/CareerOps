@@ -78,7 +78,7 @@ def occupational_check(offer):
     if re.search(r"\b(manager|management|talent acquisition|recruteur|recruiter|architect|architecte|senior|lead|principal|staff|experimente|confirme|commercial|sales|business developer|candidature spontanee)\b",title):
         return "Fonction ou niveau à vérifier"
     role=title.split(" - ")[0]
-    if not re.search(r"\b(devops|sre|site reliability|cloud engineer|ingenieur cloud|platform engineer|production|infrastructure|devsecops|it ops|itops|observability|observabilite)\b",role):
+    if not re.search(r"\b(devops|sre|site reliability|cloud engineer|ingenieur cloud|platform engineer|production|exploitation|infrastructure|devsecops|it ops|itops|observability|observabilite)\b",role):
         return "Intitulé hors cible technique"
     body=normalized(offer.description)
     # A title can omit the senior level required by the actual job description.
@@ -131,7 +131,7 @@ class ReviewPortal:
             cat,raw=inputs[slug]
             offers.extend(snapshots[slug].offers_at(now))
             if approval:
-                auth=encode({"version":1,"source":"lever:global:"+slug,
+                auth=encode({"version":1,"source":snapshots[slug].source,
                              "catalog_sha256":digest(cat),"snapshot_sha256":digest(raw),
                              "approved_at":approval,"approved":True,"egress_qualified":True})
                 admitted=admit_operator_snapshot(cat,raw,auth,now=now)

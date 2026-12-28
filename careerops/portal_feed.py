@@ -21,6 +21,7 @@ from urllib.parse import parse_qs,urlsplit
 from uuid import uuid4
 
 from careerops import lever_public as lever
+from careerops import smartrecruiters_public as smart
 from careerops.discovery import Board
 from careerops.review_sources import load_review_snapshot, decode_review_json
 
@@ -192,25 +193,36 @@ class FeedInbox:
         data=encode({"request":uuid4().hex,"requested_at":stamp()})
         _atomic(self.request_dir/"refresh.json",data,0o640)
 
-    def read(self,now):
+    def _read_lot(self,path,companies,verify,now,optional=False):
         try:
-            raw=_read(self.path,self.uid,MAX_FEED_FILE,0o640)
+            raw=_read(path,self.uid,MAX_FEED_FILE,0o640)
         except FileNotFoundError:
-            return {},{},{"collecteur":"Aucune collecte disponible"}
+            return {},{},{} if optional else {"collecteur":"Aucune collecte disponible"}
         lot=decode_review_json(raw,limit=MAX_FEED_FILE)
         if set(lot)!={"sources","errors","request"} or not isinstance(lot["sources"],dict) or not isinstance(lot["errors"],dict):
             raise ValueError("Invalid collector result")
         inputs={}; snapshots={}; errors={}
-        for slug in CAREERS:
+        for slug in companies:
             if slug in lot["errors"]:
                 errors[slug]="Dernière collecte en échec; vérifier la fraîcheur"
             if slug not in lot["sources"]:
                 continue
             try:
-                pair,snapshot=verify_source(slug,lot["sources"][slug],now)
+                pair,snapshot=verify(slug,lot["sources"][slug],now)
                 inputs[slug]=pair; snapshots[slug]=snapshot
-            except (ValueError,PermissionError,TypeError,KeyError):
+            except (ValueError,PermissionError,TypeError,KeyError,AttributeError,RecursionError):
                 errors[slug]="Source périmée ou non vérifiable"
+        return inputs,snapshots,errors
+
+    def read(self,now):
+        inputs,snapshots,errors=self._read_lot(self.path,CAREERS,verify_source,now)
+        # Separate fixed file, same existing unprivileged collector identity;
+        # absence of the optional worker never breaks the Lever service.
+        try:
+            extra,other,notices=self._read_lot(self.path.with_name("latest-smartrecruiters.json"),smart.SOURCES,smart.verify_source,now,optional=True)
+            inputs.update(extra);snapshots.update(other);errors.update(notices)
+        except (ValueError,PermissionError,TypeError,KeyError,AttributeError,RecursionError):
+            errors["smartrecruiters"]="Collecte SmartRecruiters invalide"
         if sum(len(s.offers_at(now)) for s in snapshots.values())>500:
             raise ValueError("Combined source limit exceeded")
         return inputs,snapshots,errors

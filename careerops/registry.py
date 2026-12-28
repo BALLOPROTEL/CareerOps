@@ -40,7 +40,12 @@ def parse_catalog(raw):
         board=Board(row["provider"],row["slug"],row["employer"],tuple(row["allowed_hosts"]),row["region"])
         _https(row["careers_url"])
         target=_https(row["board_url"])
-        expected_hosts={"boards.greenhouse.io","job-boards.greenhouse.io"} if board.provider=="greenhouse" else {"jobs.eu.lever.co"} if board.region=="eu" else {"jobs.lever.co"}
+        if board.provider=="greenhouse":
+            expected_hosts={"boards.greenhouse.io","job-boards.greenhouse.io"}
+        elif board.provider=="smartrecruiters":
+            expected_hosts={"jobs.smartrecruiters.com"}
+        else:
+            expected_hosts={"jobs.eu.lever.co"} if board.region=="eu" else {"jobs.lever.co"}
         if target.hostname not in expected_hosts or target.hostname not in board.allowed_hosts or not set(board.allowed_hosts)<=expected_hosts or target.path.strip("/")!=board.slug or target.query:
             raise ValueError("Board evidence does not match configured provider")
         day=date.fromisoformat(row["verified_on"])
