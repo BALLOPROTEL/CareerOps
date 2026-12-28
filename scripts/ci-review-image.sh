@@ -20,7 +20,7 @@ grep -Fx "FROM docker.io/library/alpine:3.25.1@${base#*@}" "$root/Dockerfile"
 for m in review_runtime review_repository review_policy review_sources review_service review_http review_batch \
     batch cv_bundle cv_document cv_editorial cv_facts cv_message cv_pdf cv_store discovery domain persistence registry \
     dashboard_activity dashboard_service dashboard_snapshot dashboard_web n8n_status_bridge status_http status_repository n8n_status_bridge_service \
-    lever_public portal_feed portal_vault review_portal portal_runtime; do
+    lever_public smartrecruiters_public portal_feed portal_vault review_portal portal_runtime; do
   install -m 644 "careerops/$m.py" "$root/careerops/$m.py"
 done
 for m in mvp_review_dashboard review_archive; do
@@ -42,6 +42,11 @@ assert not any(x.startswith("PG") or x.startswith("SSLKEYLOGFILE=") for x in c.g
 docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --entrypoint /sbin/apk "$image" --no-network info -v > "$out/apk-inventory.txt"
 for pkg in python3 py3-psycopg2 py3-reportlab font-dejavu age; do grep -q "^$pkg-" "$out/apk-inventory.txt"; done
+# Check the actual isolated portal dependency closure before spending time on
+# the SQL/runtime recipe; no host collector worker is present in this image.
+docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --entrypoint /usr/bin/python3 "$image" -I -B -c "import sys; sys.path.insert(0,'/opt/careerops'); from careerops.portal_runtime import main; from careerops.smartrecruiters_public import SOURCES; assert len(SOURCES)==4"
+
 # Scan and retain the same exact archive, not a reconstruction of the mutable APK dependencies.
 docker image save --output "$out/image.tar" "$image"
 (
