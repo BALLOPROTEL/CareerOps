@@ -16,6 +16,7 @@ import time
 
 from careerops.portal_feed import encode
 import test_review_portal as fixtures
+import test_smartrecruiters_public as smart_fixtures
 from ci_portal_service_fixture import qualify_service
 
 PG = "careerops-portal-ci-pg"
@@ -155,8 +156,16 @@ GRANT CONNECT ON DATABASE careerops TO careerops_runtime;""","postgres")
             # Synthetic feed fixtures, never HTTP or public collection in this CI.
             fixtures.NOW=datetime.now(timezone.utc)
             feed=feeds/"latest.json"
-            feed.write_bytes(encode({"sources":{"theodo":fixtures.fixture("theodo",6),"sfeir":fixtures.fixture("sfeir",4)},"errors":{},"request":"a"*32}))
+            feed.write_bytes(encode({"sources":{"theodo":fixtures.fixture("theodo",3),"sfeir":fixtures.fixture("sfeir",3)},"errors":{},"request":"a"*32}))
             feed.chmod(0o640)
+            # Four synthetic SmartRecruiters fixtures with the actual public-source
+            # verifier; no network request and no applicant data in either feed.
+            smart_fixtures.STAMP=fixtures.NOW.strftime("%Y-%m-%dT%H:%M:%SZ")
+            smart_feed=feeds/"latest-smartrecruiters.json"
+            smart_feed.write_bytes(encode({"sources":{
+                company:smart_fixtures.collect([smart_fixtures.row("1001","Junior DevOps Engineer",company=company)],[],company=company)
+                for company in smart_fixtures.sr.SOURCES},"errors":{},"request":"a"*32}))
+            smart_feed.chmod(0o640)
             run("runtime ownership","sudo","chown","-R","10002:10002",str(runtime),str(requests),str(vault))
             run("collector ownership","sudo","chown","-R","10003:10002",str(feeds))
             run("directory permissions","sudo","chmod","2750",str(feeds),str(requests))
@@ -186,7 +195,7 @@ GRANT CONNECT ON DATABASE careerops TO careerops_runtime;""","postgres")
             require(sql(f"SELECT careerops.simulation_status('{TENANT}')->>'applications_sent';")=="0","Unexpected send")
             require(sql(f"SELECT emergency_stop::text FROM careerops.tenants WHERE id='{TENANT}';")=="true","Stop not restored")
             run("stored age ciphertext","sudo","/usr/bin/python3","-I","-c",'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); rows=c.execute("SELECT ciphertext FROM drafts").fetchall(); assert len(rows)==10 and all(x[0].startswith(b"age-encryption.org/v1\\n") and b"PORTAL-SYNTHETIC-CANDIDATE" not in x[0] for x in rows)',str(vault/"reviews.sqlite"))
-            print("PASS: exact isolated portal, ten distinct PDFs, restart persistence, age ciphertext, zero business writes or submissions")
+            print("PASS: exact isolated portal, ten distinct PDFs from six Lever/SmartRecruiters sources, restart persistence, age ciphertext, zero business writes or submissions")
         finally:
             for name in reversed(started):docker("remove disposable service","rm","-f",name,check=False)
             # Re-own only the unique fixture directory before TemporaryDirectory cleanup.

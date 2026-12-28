@@ -367,7 +367,7 @@ def main():
         "cv_message cv_pdf cv_store discovery domain persistence registry "
         "dashboard_activity dashboard_service dashboard_snapshot dashboard_web "
         "n8n_status_bridge status_http status_repository n8n_status_bridge_service "
-        "lever_public portal_feed portal_vault review_portal portal_runtime "
+        "lever_public smartrecruiters_public portal_feed portal_vault review_portal portal_runtime "
     ).split())
     require(len(sources) == len(expected_sources)
             and {line[66:] for line in sources} == expected_sources,
