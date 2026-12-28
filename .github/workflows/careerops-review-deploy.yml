@@ -1,0 +1,29 @@
+name: CareerOps private review deployment
+on:
+  push:
+    branches: ['ops/careerops-review-deploy']
+    paths: ['ops/review-command.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: careerops-private-review-deployment
+  cancel-in-progress: false
+jobs:
+  private-review:
+    if: github.repository == 'BALLOPROTEL/CareerOps' && github.ref == 'refs/heads/ops/careerops-review-deploy'
+    runs-on: ubuntu-latest
+    environment: careerops-private-review-deploy
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fixed review-only command over verified SSH
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW_KEY: ${{ secrets.CAREEROPS_REVIEW_KEY }}
+          REVIEW_HOST: ${{ secrets.CAREEROPS_REVIEW_HOST }}
+          REVIEW_PORT: ${{ secrets.CAREEROPS_REVIEW_PORT }}
+          REVIEW_KNOWN_HOSTS: ${{ secrets.CAREEROPS_REVIEW_KNOWN_HOSTS }}
+        run: python3 -I -B ops/send-review.py
