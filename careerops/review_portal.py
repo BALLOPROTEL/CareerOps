@@ -81,6 +81,12 @@ def occupational_check(offer):
     if not re.search(r"\b(devops|sre|site reliability|cloud engineer|ingenieur cloud|platform engineer|production|infrastructure|devsecops|it ops|itops|observability|observabilite)\b",role):
         return "Intitulé hors cible technique"
     body=normalized(offer.description)
+    # A title can omit the senior level required by the actual job description.
+    # Do not reject descriptions which only mention senior colleagues or mentors.
+    if re.search(r"\b(?:as (?:a|an)|we are looking for (?:a|an)) senior (?:site reliability engineer|sre|devops engineer|cloud engineer|platform engineer|infrastructure engineer)\b",body):
+        return "Fonction ou niveau à vérifier"
+    if re.search(r"\b(?:[3-9]|[1-9][0-9])\s+(?:ans|years)\s+(?:minimum|at least)\s+(?:d[’']experience|of experience)\b",body):
+        return "Expérience minimale à vérifier"
     if re.search(r"\b(?:minimum|au moins|at least)\s+(?:[3-9]|[1-9][0-9])\s*(?:\+\s*)?(?:ans|years)\b|\b(?:[3-9]|[1-9][0-9])\+\s*(?:ans|years)\b|\b(?:[3-9]|[1-9][0-9])\s+ans\s+d[’']experience\b|\b(?:[3-9]|[1-9][0-9])\s+years\s+of\s+experience\b",body):
         return "Expérience minimale à vérifier"
     return ""

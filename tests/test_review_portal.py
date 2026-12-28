@@ -208,6 +208,10 @@ class PortalTests(unittest.TestCase):
         self.assertFalse(occupational_check(offer("Site Reliability Engineer - Pôle Run")))
         self.assertTrue(occupational_check(offer("SRE","minimum 7 ans d'expérience")))
         self.assertTrue(occupational_check(offer("DevOps","7+ years of experience")))
+        self.assertEqual(occupational_check(offer("Cloud Engineer GCP","3 ans minimum d’expérience en Cloud Engineering")), "Expérience minimale à vérifier")
+        self.assertEqual(occupational_check(offer("Site Reliability Engineer","As a Senior Site Reliability Engineer, your mission is to operate cloud infrastructure.")), "Fonction ou niveau à vérifier")
+        self.assertFalse(occupational_check(offer("SRE","15 ans de partenariat. You will work with a Senior Site Reliability Engineer.")))
+        self.assertFalse(occupational_check(offer("Cloud Engineer","Une première expérience professionnelle en cloud.")))
     @unittest.skipUnless(shutil.which("age") and shutil.which("age-keygen"),"age needs to be installed in this runtime")
     def test_real_age_identity_and_ciphertext(self):
         identity=self.path/"second-identity"
