@@ -1,7 +1,7 @@
 name: J04 PDF
 on:
   pull_request:
-    paths: ['careerops/**', 'fixtures/cv.synthetic.json', 'pdf_tests/**', '.github/workflows/j04-pdf.yml']
+    paths: ['careerops/**', 'fixtures/cv.synthetic.json', 'pdf_tests/**', 'tests/test_review_portal.py', '.github/workflows/j04-pdf.yml']
   push:
     branches: [main]
     paths: ['careerops/**', 'fixtures/cv.synthetic.json', 'pdf_tests/**', '.github/workflows/j04-pdf.yml']
@@ -15,5 +15,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: sudo apt-get update -qq && sudo apt-get install -y python3-reportlab fonts-dejavu-core poppler-utils
+      - run: sudo apt-get update -qq && sudo apt-get install -y python3-reportlab fonts-dejavu-core poppler-utils age
       - run: /usr/bin/python3 -m unittest discover -s pdf_tests -v
+      - name: Browser review workflow with real PDF and age vault
+        run: PYTHONPATH="$PWD:$PWD/tests" /usr/bin/python3 -m unittest discover -s tests -p test_review_portal.py -v

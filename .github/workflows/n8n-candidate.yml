@@ -6,19 +6,38 @@ on:
 permissions:
   contents: read
 jobs:
-  scan-prerelease:
+  scan-candidate:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      CANDIDATE: docker.n8n.io/n8nio/n8n:3.7.1
+      # Official stable 3.7.6 published 2026-12-24; Docker Hub index digest.
+      CANDIDATE: docker.io/n8nio/n8n:3.7.6@sha256:159f0a34add1ebc16dfc788997f2c2d7efafc505527ce735564245520df7d7b4
       TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
     steps:
-      - name: Evaluate upstream prerelease without changing deployed version
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Evaluate exact upstream candidate without changing deployed version
         run: |
           set -euo pipefail
+          umask 077
           docker pull --platform linux/amd64 "$CANDIDATE"
+          [[ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$CANDIDATE")" == linux/amd64 ]]
           docker image inspect --format '{{json .RepoDigests}}' "$CANDIDATE"
+          docker image inspect --format '{{.Id}}' "$CANDIDATE"
           archive=$(mktemp -d)
           trap 'rm -rf "$archive"' EXIT
           docker image save --output "$archive/image.tar" "$CANDIDATE"
-          docker run --rm --mount "type=bind,source=$archive,target=/scan,readonly" "$TRIVY_IMAGE" image --input /scan/image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress
+          full_rc=0
+          docker run --rm --mount "type=bind,source=$archive,target=/scan,readonly" "$TRIVY_IMAGE" image --input /scan/image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress || full_rc=$?
+          # Upstream tag n8n@3.7.6 docker/docker-bake.hcl pins DHI Alpine 3.24.
+          # Preserve the supplemental OS coverage required by scan-images.sh.
+          docker run --rm --network none --entrypoint sh "$CANDIDATE" -ec '
+            if test -r /etc/os-release; then cat /etc/os-release; fi
+            test -s /lib/apk/db/installed
+          '
+          os_rc=0
+          docker run --rm --mount "type=bind,source=$archive,target=/scan,readonly" "$TRIVY_IMAGE" image --input /scan/image.tar --distro alpine/3.24 --scanners vuln --severity HIGH,CRITICAL --list-all-pkgs --format json --exit-code 1 --no-progress > "$archive/os-report.json" || os_rc=$?
+          python3 scripts/assert-n8n-os-coverage.py "$archive/os-report.json"
+          [[ "$full_rc" == 0 && "$os_rc" == 0 ]]
+          echo "PASS: exact candidate; no deployment or runtime pin change"

@@ -1,0 +1,61 @@
+name: Portal isolated image
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  qualify-portal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build, scan and smoke exact review image
+        run: bash scripts/ci-review-image.sh
+      - name: Build and scan PostgreSQL, without starting n8n
+        run: |
+          set -euo pipefail
+          python3 scripts/init-env.py
+          docker compose build --pull postgres
+          bash scripts/scan-images.sh postgres
+      - name: Install age from signed distro packages
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends age
+      - name: Ten synthetic CVs through the exact isolated portal, persistence and ACL
+        run: PYTHONPATH="$PWD:$PWD/tests" python3 scripts/ci-portal-runtime.py
+      - name: Export exact independently scanned PostgreSQL image without production tag
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -m 700 portal-postgres-artifact
+          image=$(docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["postgres"]["image"])')
+          id=$(docker image inspect --format '{{.Id}}' "$image")
+          [[ "$id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          tag="careerops-review-postgres:qual-$GITHUB_SHA"
+          docker tag "$id" "$tag"
+          docker image save --output portal-postgres-artifact/image.tar "$tag"
+          printf '%s\n' "$id" > portal-postgres-artifact/image.id
+          printf '%s\n' "$tag" > portal-postgres-artifact/image.tag
+          printf '%s\n' "$GITHUB_SHA" > portal-postgres-artifact/source.revision
+          (cd portal-postgres-artifact; sha256sum image.tar image.id image.tag source.revision > qualification.sha256)
+      - name: Retain exact independently qualified PostgreSQL candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: isolated-portal-postgres-${{ github.sha }}
+          path: portal-postgres-artifact/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+      - name: Retain exact independently qualified review-only candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: isolated-portal-image-${{ github.sha }}
+          path: review-image-artifact/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+      - name: Remove synthetic configuration
+        if: always()
+        run: rm -f -- .env

@@ -39,10 +39,10 @@ class Board:
     allowed_hosts: tuple[str,...]
     region: str="global"
     def __post_init__(self):
-        if self.provider not in {"greenhouse","lever"} or not re.fullmatch(r"[a-zA-Z0-9_-]{1,70}",self.slug):
+        if self.provider not in {"greenhouse","lever","smartrecruiters"} or not re.fullmatch(r"[a-zA-Z0-9_-]{1,70}",self.slug):
             raise ValueError("Invalid board")
         field(self.employer)
-        if self.region not in {"global","eu"} or (self.provider=="greenhouse" and self.region!="global"):
+        if self.region not in {"global","eu"} or (self.provider in {"greenhouse","smartrecruiters"} and self.region!="global"):
             raise ValueError("Invalid region")
         if not self.allowed_hosts or any(not re.fullmatch(r"[a-z0-9.-]+",h) for h in self.allowed_hosts):
             raise ValueError("Explicit trusted job-link hosts required")
@@ -53,6 +53,8 @@ class Board:
     def feed_url(self):
         if self.provider=="greenhouse":
             return f"https://boards-api.greenhouse.io/v1/boards/{self.slug}/jobs?content=true"
+        if self.provider=="smartrecruiters":
+            return f"https://api.smartrecruiters.com/v1/companies/{self.slug}/postings?destination=PUBLIC&country=fr"
         host="api.eu.lever.co" if self.region=="eu" else "api.lever.co"
         return f"https://{host}/v0/postings/{self.slug}?mode=json"
 
@@ -106,6 +108,20 @@ def parse_feed(board,payload):
             if not isinstance(reference,str): reference=str(reference)
             if len(reference)>250: raise ValueError("Invalid requisition reference")
             contract=""
+        elif board.provider=="smartrecruiters":
+            title=field(row.get("name"))
+            url=_url(row.get("url"),board)
+            u=urlsplit(url)
+            if (not re.fullmatch(r"[0-9]{1,30}",external)
+                    or not re.fullmatch(r"/"+re.escape(board.slug)+r"/"+re.escape(external)+r"(?:-[A-Za-z0-9_-]+)?",u.path)
+                    or u.netloc!="jobs.smartrecruiters.com" or u.query or u.fragment):
+                raise ValueError("Untrusted SmartRecruiters posting link")
+            description=plain(row.get("description"))
+            location=field(row.get("location"))
+            contract=field(row.get("contract"))
+            reference=row.get("reference","")
+            if not isinstance(reference,str) or len(reference)>250:
+                raise ValueError("Invalid requisition reference")
         else:
             cat=row.get("categories") or {}
             if not isinstance(cat,dict): raise ValueError("Invalid categories")
@@ -136,7 +152,12 @@ def qualify(offer,profile):
     location=_normalise(offer.location)
     reasons=[]
     score=0
-    role_terms=("devops","cloud","sre","site reliability","platform engineer","devsecops","infrastructure","production it","production support","observability","observabilité","ci/cd","automatisation")
+    role_terms=("devops","cloud","sre","site reliability","platform engineer","devsecops","infrastructure","production it","production support","observability","observabilité","ci/cd","automatisation",
+                "it ops","itops","production applicative","production informatique",
+                "ingénieur de production","ingénieur production","analyste de production",
+                "exploitation informatique","exploitation applicative","ingénieur exploitation",
+                "ingénieur d'exploitation","ingénieur d’exploitation","analyste d'exploitation",
+                "analyste d’exploitation","pilote d'exploitation","pilote d’exploitation")
     target=any(_contains(title,t) for t in role_terms) or any(_contains(title,t) for t in profile.get("target_roles",[]) if t.strip())
     if target: score+=45; reasons.append("target_role")
     # A project skill may match the keyword, but its original qualification is preserved.

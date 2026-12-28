@@ -1,0 +1,19 @@
+[Unit]
+Description=CareerOps permanent private review-only zone
+Requires=docker.service
+After=docker.service
+ConditionPathExists=/etc/careerops-review/ready
+
+[Service]
+Type=simple
+ExecStart=/opt/careerops-review/infra/review-portal/run-zone.sh
+Restart=on-failure
+RestartSec=15s
+TimeoutStopSec=45s
+UMask=0077
+LimitCORE=0
+RuntimeDirectory=careerops-review
+RuntimeDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target
