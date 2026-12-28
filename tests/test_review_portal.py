@@ -11,6 +11,8 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shlex
+import sys
 import shutil
 import subprocess
 import tempfile
@@ -67,6 +69,26 @@ class Inbox:
 @contextmanager
 def repo_scope(repo):
     yield repo
+
+class CollectorUnitTests(unittest.TestCase):
+    def test_isolated_python_import_from_trusted_install_path(self):
+        root=Path(__file__).resolve().parents[1]
+        spec=importlib.util.spec_from_file_location("collector_unit",root/"scripts/render-portal-collector-unit.py")
+        module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        unit=module.render("8.8.8.8",10003)
+        command=shlex.split(next(line.removeprefix("ExecStart=") for line in unit.splitlines() if line.startswith("ExecStart=")))
+        self.assertEqual(command[1:4],["-I","-B","-c"])
+        self.assertEqual(command[4],"import sys; sys.path.insert(0,'/opt/careerops-review'); from careerops.portal_feed import main; main()")
+        self.assertIn("IPAddressDeny=any",unit)
+        self.assertIn("IPAddressAllow=8.8.8.8/32",unit)
+        # Execute the generated import with the test checkout as the trusted
+        # source directory. --help exits before any collection or filesystem write.
+        command[0]=sys.executable
+        command[4]=command[4].replace("'/opt/careerops-review'",repr(str(root)))
+        with tempfile.TemporaryDirectory() as cwd:
+            result=subprocess.run([*command[:5],"--help"],cwd=cwd,env={**os.environ,"PYTHONPATH":cwd},capture_output=True,text=True,timeout=10)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn("CareerOps public-only collector",result.stdout)
 
 class PortalTests(unittest.TestCase):
     def setUp(self):
