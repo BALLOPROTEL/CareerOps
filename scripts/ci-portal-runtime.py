@@ -163,7 +163,7 @@ GRANT CONNECT ON DATABASE careerops TO careerops_runtime;""","postgres")
             smart_fixtures.STAMP=fixtures.NOW.strftime("%Y-%m-%dT%H:%M:%SZ")
             smart_feed=feeds/"latest-smartrecruiters.json"
             smart_feed.write_bytes(encode({"sources":{
-                company:smart_fixtures.collect([smart_fixtures.row("1001","Junior DevOps Engineer",company=company)],[],company=company)
+                company:smart_fixtures.collect([smart_fixtures.row("1001","Junior DevOps Engineer service "+company,company=company)],[],company=company)
                 for company in smart_fixtures.sr.SOURCES},"errors":{},"request":"a"*32}))
             smart_feed.chmod(0o640)
             run("runtime ownership","sudo","chown","-R","10002:10002",str(runtime),str(requests),str(vault))
