@@ -201,7 +201,7 @@ GRANT CONNECT ON DATABASE careerops TO careerops_runtime;""","postgres")
             # Re-own only the unique fixture directory before TemporaryDirectory cleanup.
             run("restore fixture ownership","sudo","chown","-R",f"{os.getuid()}:{os.getgid()}",temp)
             for dirpath,dirs,files in os.walk(temp):os.chmod(dirpath,0o700)
-        qualify_service(seed,pg_id,expected,feed,BASE)
+        qualify_service(seed,pg_id,expected,feed,smart_feed,BASE)
 
 
 if __name__=="__main__":

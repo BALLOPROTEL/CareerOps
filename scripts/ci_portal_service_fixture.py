@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 
-def qualify_service(seed,pg_image,review_image,feed,source):
+def qualify_service(seed,pg_image,review_image,feed,smart_feed,source):
     if os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('RUNNER_OS')!='Linux':
         raise PermissionError('Synthetic GitHub CI only')
     base=Path('/opt/careerops-review');config=Path('/etc/careerops-review');state=Path('/var/lib/careerops-review');runtime=Path('/run/careerops-review')
@@ -57,6 +57,7 @@ def qualify_service(seed,pg_image,review_image,feed,source):
             path=seed.parent/name;path.write_text(value+'\n');install(path,config/name)
         for src,dst in ((encrypted,'business.age'),(seed_identity,'business-identity.key'),(archive_identity,'archive-identity.key'),(password,'operator-password')):install(src,state/dst)
         install(feed,state/'feeds/latest.json','640','10003','10002')
+        install(smart_feed,state/'feeds/latest-smartrecruiters.json','640','10003','10002')
         root('reload CI systemd','systemctl','daemon-reload')
         def start():
             root('start service','systemctl','start',service)
